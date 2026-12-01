@@ -1,14 +1,7 @@
 import AgyUsageCore
-import AppKit
 import SwiftUI
 
 struct UsagePopoverView: View {
-    private static let antigravityIcon: NSImage? = {
-        let appPath = "/Applications/Antigravity.app"
-        guard FileManager.default.fileExists(atPath: appPath) else { return nil }
-        return NSWorkspace.shared.icon(forFile: appPath)
-    }()
-
     private enum CopiedTarget: Equatable {
         case command
         case detail
@@ -88,19 +81,10 @@ struct UsagePopoverView: View {
 
     private var headerSection: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                ZStack(alignment: .bottomTrailing) {
-                    providerHeaderIcon
-
-                    Circle()
-                        .fill(statusDotColor)
-                        .frame(width: 6, height: 6)
-                        .overlay(
-                            Circle()
-                                .stroke(theme.popoverBackground, lineWidth: 1.2)
-                        )
-                        .offset(x: 1, y: 1)
-                }
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(statusDotColor)
+                    .frame(width: 7, height: 7)
 
                 Text(store.selectedProvider.headerTitle)
                     .font(.system(size: 12.5, weight: .semibold))
@@ -179,36 +163,6 @@ struct UsagePopoverView: View {
             }
             .buttonStyle(.plain)
             .help(strings.settingsHelp)
-        }
-    }
-
-    @ViewBuilder
-    private var providerHeaderIcon: some View {
-        switch store.selectedProvider {
-        case .antigravity:
-            if let icon = Self.antigravityIcon {
-                Image(nsImage: icon)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 19, height: 19)
-            } else {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(theme.textPrimary)
-                    .frame(width: 19, height: 19)
-            }
-        case .codex:
-            ZStack {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(theme.elevatedBackground)
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(theme.border, lineWidth: 1)
-                Image(systemName: "terminal")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(theme.textPrimary)
-            }
-            .frame(width: 19, height: 19)
         }
     }
 
