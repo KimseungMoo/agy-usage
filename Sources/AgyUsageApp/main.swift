@@ -2,7 +2,10 @@ import AgyUsageCore
 import AppKit
 import Foundation
 
-if CommandLine.arguments.contains("--check-once") {
+let checkAntigravityOnce = CommandLine.arguments.contains("--check-once")
+let checkCodexOnce = CommandLine.arguments.contains("--check-codex-once")
+
+if checkAntigravityOnce || checkCodexOnce {
     let semaphore = DispatchSemaphore(value: 0)
     final class ExitStatusBox: @unchecked Sendable {
         var code: Int32 = 0
@@ -11,11 +14,25 @@ if CommandLine.arguments.contains("--check-once") {
 
     Task.detached(priority: .userInitiated) {
         do {
-            let runner = AgyRunner()
-            let snapshot = try await runner.fetchUsage(timeout: 30)
-            try QuotaCacheStore().save(snapshot)
+            let provider: UsageProvider = checkCodexOnce ? .codex : .antigravity
+            let snapshot: QuotaSnapshot
+            switch provider {
+            case .antigravity:
+                snapshot = try await AgyRunner().fetchUsage(timeout: 30)
+            case .codex:
+                snapshot = try await CodexRunner().fetchUsage(timeout: 20)
+            }
+            try QuotaCacheStore(provider: provider).save(snapshot)
 
-            print("Summary: \(snapshot.menuBarSummary.isEmpty ? "(none)" : snapshot.menuBarSummary)")
+            let presentation = MenuBarFormatter.build(
+                provider: provider,
+                snapshot: snapshot,
+                isLoading: false,
+                loadingLabel: "Loading",
+                customization: MenuBarCustomization()
+            )
+            print("Provider: \(provider.displayName)")
+            print("Summary: \(presentation.plainTitle.isEmpty ? "(none)" : presentation.plainTitle)")
             for group in snapshot.groups {
                 print("[\(group.name)]")
                 for entry in group.entries {

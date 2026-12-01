@@ -4,9 +4,9 @@
 
 # AgyUsage
 
-A native macOS menu bar app for checking Antigravity CLI (`agy`) model quota usage on demand.
+A native macOS menu bar app for checking Antigravity (`agy`) and Codex (`codex`) quota usage on demand.
 
-English | [Korean](README.ko.md)
+English | [한국어](README.ko.md)
 
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-18181B?style=flat-square)
 ![Swift 6](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square)
@@ -17,7 +17,7 @@ English | [Korean](README.ko.md)
 
 ---
 
-AgyUsage displays your latest cached 5-hour remaining quota in the macOS menu bar and opens a popover with 5-hour and weekly usage breakdowns and local reset countdowns. It runs your local `agy` CLI only when you ask for a refresh.
+AgyUsage switches cleanly between `Antigravity` and `Codex` tabs, shows only the selected agent's summary in the macOS menu bar, and opens a popover with 5-hour and weekly usage bars and local reset countdowns. It invokes your local CLIs only when you ask for a refresh.
 
 <p align="center">
   <img src="docs/screenshot-en.png" width="300" alt="AgyUsage popover (English)" />
@@ -29,7 +29,7 @@ AgyUsage displays your latest cached 5-hour remaining quota in the macOS menu ba
 
 - **macOS 14.0 (Sonoma)** or later
 - **Swift 6 / Xcode** (or Xcode Command Line Tools with Swift 6.0)
-- **Antigravity CLI (`agy`)** installed and signed in (run `agy -p "/usage"` in a terminal once to verify)
+- **Antigravity CLI (`agy`)** and/or **Codex CLI (`codex`)** installed and signed in (`agy -p "/usage"` or `codex` working in terminal)
 
 ### Install
 
@@ -66,44 +66,48 @@ Other useful commands:
 - Run a single CLI quota check from the installed binary:
   ```bash
   /Applications/AgyUsage.app/Contents/MacOS/AgyUsage --check-once
+  /Applications/AgyUsage.app/Contents/MacOS/AgyUsage --check-codex-once
   ```
 
-## Usage & Shortcuts
+## Usage, Menu Bar Customization & Shortcuts
 
-- **Menu bar summary**: Shows the latest cached 5-hour remaining percentages (for example, `G88 C86`), or switch to icon-only mode in Settings.
-- **Popover**: Displays 5-hour and weekly remaining bars, local reset countdowns, and an in-place Settings view that adapts to macOS Light and Dark appearance.
-- **Language**: Auto-detects your macOS language on first launch and switches between English and Korean in Settings.
-- **Launch at login**: Can be toggled on or off anytime in Settings.
+- **Agent tabs (`Antigravity` | `Codex`)**: Switch tabs inside the popover without triggering any CLI call. The menu bar always shows only the selected agent's usage:
+  - **Antigravity**: Uses `G` (Gemini) and `C` (Claude) 5-hour abbreviations (e.g., `G83 C86` or `G83% C86%`).
+  - **Codex**: Uses `5h` and `w` window abbreviations (e.g., `5h:55 w:90` or `5h 55% w 90%`).
+- **Per-agent Menu Bar customization (`Settings → Menu Bar`)**: Independently configure each agent's display mode (`Items`, `Min`, or `Icon`), individual metric toggles (`G` / `C` for Antigravity, `5h` / `w` for Codex), and `%` sign display.
+- **Warning highlight (`≤50%` amber, `≤20%` red)**: Optionally highlight menu bar text and icon only when remaining quota reaches warning thresholds; stays monochrome above `50%` or when disabled.
+- **Language & Launch at login (`Settings → General`)**: Auto-detects your macOS language on first launch (`English` / `한국어` live switch) and lets you toggle Launch at Login anytime.
 
 | Action | Control |
 | --- | --- |
-| Toggle popover & check usage (60s cooldown) | `⌃ ⌥ U` (customizable in Settings) |
-| Manual refresh while popover is open (15s cooldown) | `⌘ R` or Refresh button |
+| Toggle popover & check active agent (60s cooldown) | `⌃ ⌥ U` (customizable in Settings) |
+| Manual refresh for active agent (15s cooldown) | `⌘ R` or Refresh button |
 | Open/close popover with cached data only | Menu bar left-click |
 | Context menu (Open, Refresh, Quit) | Menu bar right-click |
 | Close popover | `Esc` or click outside |
-| Quit app | `⌘ Q` or Settings → Quit |
+| Quit app | `⌘ Q` or Settings → General → Quit |
 
 ## Refresh Behavior, Permissions & Privacy
 
 ### On-Demand Refresh Behavior
 
-AgyUsage does not fetch on app startup and does not run background polling. It invokes your local `agy -p "/usage" --print-timeout 25s` command only on explicit user actions, with cooldowns and in-flight deduplication:
+AgyUsage does not fetch on app startup and does not run background polling. It invokes only the active tab's official CLI (`agy -p "/usage" --print-timeout 25s` for Antigravity, or a one-shot `codex app-server --listen stdio://` `account/rateLimits/read` request for Codex that immediately terminates) on explicit user actions, with per-agent cooldowns and in-flight deduplication:
 
-| Trigger | Invokes `agy`? | Behavior |
+| Trigger | Invokes CLI? | Behavior |
 | --- | --- | --- |
-| App launch | No | Loads the last cached snapshot from disk only |
+| App launch | No | Loads cached Antigravity and Codex snapshots from disk only |
+| Switching tabs (`Antigravity` ↔ `Codex`) | No | Switches view and menu bar summary from local cache immediately |
 | Menu bar left-click | No | Opens or closes the popover immediately with cached data |
-| Global shortcut (`⌃ ⌥ U`) | Conditional | Fetches once only if at least 60s have elapsed since the last fetch; otherwise shows cached data |
-| Refresh button / `⌘ R` | Conditional | Fetches once only if at least 15s have elapsed since the last fetch |
-| Concurrent trigger while loading | No | Deduplicates in-flight calls and keeps the active request |
+| Global shortcut (`⌃ ⌥ U`) | Conditional | Fetches active agent once only if ≥ 60s elapsed since its last fetch |
+| Refresh button / `⌘ R` | Conditional | Fetches active agent once only if ≥ 15s elapsed since its last fetch |
+| Concurrent trigger while loading | No | Deduplicates in-flight calls per agent |
 
-While the popover is open, a 5-second UI-only timer updates relative timestamps and cooldown labels without invoking `agy`.
+While the popover is open, a 5-second UI-only timer updates relative timestamps and cooldown labels without invoking any CLI.
 
 ### Permissions & Privacy
 
-- **Accessibility is optional**: Granting it lets AgyUsage use a session-head `CGEventTap` so your shortcut takes precedence over other global shortcut apps (such as Raycast). Without Accessibility permission, AgyUsage falls back to the Carbon global hotkey API (`GetEventDispatcherTarget()`). AgyUsage checks only for the configured shortcut keystroke and never logs, stores, or transmits keyboard events.
-- **No secrets & local-only storage**: AgyUsage does not store credentials or tokens, does not read auth files, and makes no direct network requests or telemetry calls. All quota lookups are delegated to your local `agy` CLI. Only the latest parsed snapshot is saved locally at `~/Library/Application Support/AgyUsage/last-usage.json`, and app preferences are stored in `UserDefaults` (`io.github.kimseungmoo.agy-usage`).
+- **Accessibility is optional**: Granting it lets AgyUsage use a session-head `CGEventTap` so your shortcut takes precedence over other global shortcut apps (such as Raycast). Without Accessibility permission, AgyUsage falls back to the Carbon global hotkey API (`GetEventDispatcherTarget()`). AgyUsage inspects only the configured shortcut keystroke and never logs, stores, or transmits keyboard events.
+- **No secrets & local-only storage**: AgyUsage does not store credentials or tokens, does not read auth files, and makes no direct network requests or telemetry calls. All quota lookups are delegated to your local `agy` or `codex` CLI. Cached snapshots are stored locally at `~/Library/Application Support/AgyUsage/last-usage.json` and `last-codex-usage.json`, and app preferences are stored in `UserDefaults` (`io.github.kimseungmoo.agy-usage`).
 
 ## Troubleshooting
 
@@ -112,10 +116,10 @@ While the popover is open, a 5-second UI-only timer updates relative timestamps 
   ```bash
   export SDKROOT="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
   ```
-- **`agy CLI not found` (`binaryNotFound`)**:
-  `AgyRunner` searches `~/.local/bin/agy`, `~/.gemini/antigravity-cli/bin/agy`, `/opt/homebrew/bin/agy`, `/usr/local/bin/agy`, and `PATH`. Verify that `which agy` resolves to an executable binary.
+- **`agy CLI not found` or `codex CLI not found`**:
+  `AgyRunner` checks `~/.local/bin/agy`, `~/.gemini/antigravity-cli/bin/agy`, `/opt/homebrew/bin/agy`, `/usr/local/bin/agy`, and `PATH`. `CodexRunner` checks `~/.local/bin/codex`, `/opt/homebrew/bin/codex`, `/usr/local/bin/codex`, `~/.npm-global/bin/codex`, `~/.bun/bin/codex`, `~/.volta/bin/codex`, and `PATH` (including common Node manager paths for `#!/usr/bin/env node`).
 - **Shortcut priority resets after rebuilding**:
-  Because `build-app.sh` applies ad-hoc code signing (`--sign -`), macOS may treat a rebuilt binary as changed for Accessibility trust. Toggle `AgyUsage` off and back on in **System Settings → Privacy & Security → Accessibility**; the app automatically returns to `CGEventTap` mode within 2 seconds without restarting.
+  Because `build-app.sh` applies ad-hoc code signing (`--sign -`), macOS may treat a rebuilt binary as changed for Accessibility trust. Toggle `Antigravity Usage` off and back on in **System Settings → Privacy & Security → Accessibility**; the app automatically returns to `CGEventTap` mode within 2 seconds without restarting.
 
 ## Uninstall
 
@@ -131,4 +135,4 @@ defaults delete io.github.kimseungmoo.agy-usage 2>/dev/null || true
 
 Released under the [MIT License](LICENSE).
 
-> **Disclaimer**: AgyUsage is an independent, unofficial open-source utility and is not affiliated with, endorsed by, or sponsored by Google or Antigravity.
+> **Disclaimer**: AgyUsage is an independent, unofficial open-source utility and is not affiliated with, endorsed by, or sponsored by Google, Antigravity, or OpenAI.

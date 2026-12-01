@@ -197,4 +197,197 @@ struct UsageCoreTests {
         #expect(AgyRunnerError.binaryNotFound.localizedMessage(for: .english).contains("not found"))
         #expect(AgyRunnerError.timedOut(seconds: 30).localizedMessage(for: .english) == "agy /usage timed out after 30s")
     }
+
+    @Test("Parses Codex JSON-RPC account/rateLimits/read payload")
+    func parsesCodexRateLimits() throws {
+        let json = """
+        {"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1796126196},"secondary":{"usedPercent":10,"windowDurationMins":10080,"resetsAt":1796358784}}}}
+        """
+        let data = Data(json.utf8)
+        let fetchedAt = Date(timeIntervalSince1970: 1_796_114_254)
+        let snapshot = try CodexRunner.parseRateLimitsResponse(data, fetchedAt: fetchedAt)
+
+        #expect(snapshot.groups.count == 1)
+        let codex = snapshot.groups[0]
+        #expect(codex.name == "Codex")
+        #expect(codex.shortCode == "X")
+        #expect(codex.entries.count == 2)
+        #expect(codex.entries[0].windowType == .fiveHour)
+        #expect(codex.entries[0].remainingPercent == 58)
+        #expect(codex.entries[0].resetAtDate == Date(timeIntervalSince1970: 1_796_126_196))
+        #expect(codex.entries[1].windowType == .weekly)
+        #expect(codex.entries[1].remainingPercent == 90)
+        #expect(codex.entries[1].resetAtDate == Date(timeIntervalSince1970: 1_796_358_784))
+    }
+
+    @Test("Executes mock codex app-server stdio handshake and parses response")
+    func mockCodexRunner() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CodexRunnerTest-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let scriptURL = tempDir.appendingPathComponent("codex")
+        let script = """
+        #!/bin/sh
+        while IFS= read -r line; do
+          case "$line" in
+            *'"id":1'*)
+              echo '{"id":1,"result":{"userAgent":"mock/0.1"}}'
+              ;;
+            *'"id":2'*)
+              echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":1796126196},"secondary":{"usedPercent":5,"windowDurationMins":10080,"resetsAt":1796358784}}}}'
+              ;;
+          esac
+        done
+        """
+        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        let runner = CodexRunner(executableOverride: scriptURL)
+        let snapshot = try await runner.fetchUsage(timeout: 5)
+        #expect(snapshot.groups.count == 1)
+        #expect(snapshot.groups[0].entries[0].remainingPercent == 75)
+        #expect(snapshot.groups[0].entries[1].remainingPercent == 95)
+    }
+
+    @Test("Formats per-agent menu bar output and Option 1 warning highlights")
+    func menuBarFormattingAndHighlights() throws {
+        let agySnapshot = UsageParser.parse("""
+        Quota:
+        Gemini Models          Five Hour Limit Remaining  83%  2026-12-01 18:47 KST
+        Claude and GPT models  Five Hour Limit Remaining  42%  2026-12-01 18:31 KST
+        """)
+
+        let codexJson = """
+        {"id":2,"result":{"rateLimits":{"primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1796126196},"secondary":{"usedPercent":85,"windowDurationMins":10080,"resetsAt":1796358784}}}}
+        """
+        let codexSnapshot = try CodexRunner.parseRateLimitsResponse(Data(codexJson.utf8))
+
+        var custom = MenuBarCustomization()
+        // Antigravity default: G83 C42, highlight off
+        let agyDefault = MenuBarFormatter.build(
+            provider: .antigravity,
+            snapshot: agySnapshot,
+            isLoading: false,
+            loadingLabel: "Loading",
+            customization: custom
+        )
+        #expect(agyDefault.plainTitle == "G83 C42")
+        #expect(agyDefault.hasHighlightedSegment == false)
+        #expect(agyDefault.iconHighlightLevel == .normal)
+
+        // Antigravity custom: Gemini only + % sign
+        custom.antigravity.showClaude = false
+        custom.antigravity.showPercentSign = true
+        let agyGeminiOnly = MenuBarFormatter.build(
+            provider: .antigravity,
+            snapshot: agySnapshot,
+            isLoading: false,
+            loadingLabel: "Loading",
+            customization: custom
+        )
+        #expect(agyGeminiOnly.plainTitle == "G83%")
+
+        // Antigravity lowest mode
+        custom.antigravity.showClaude = true
+        custom.antigravity.showPercentSign = false
+        custom.antigravity.mode = .lowest
+        #expect(
+            MenuBarFormatter.build(
+                provider: .antigravity,
+                snapshot: agySnapshot,
+                isLoading: false,
+                loadingLabel: "Loading",
+                customization: custom
+            ).plainTitle == "C42"
+        )
+
+        // Codex default: 5h:58 w:15
+        let codexDefault = MenuBarFormatter.build(
+            provider: .codex,
+            snapshot: codexSnapshot,
+            isLoading: false,
+            loadingLabel: "Loading",
+            customization: custom
+        )
+        #expect(codexDefault.plainTitle == "5h:58 w:15")
+
+        // Codex 5h only + % sign
+        custom.codex.showWeekly = false
+        custom.codex.showPercentSign = true
+        #expect(
+            MenuBarFormatter.build(
+                provider: .codex,
+                snapshot: codexSnapshot,
+                isLoading: false,
+                loadingLabel: "Loading",
+                customization: custom
+            ).plainTitle == "5h 58%"
+        )
+
+        // Codex w only without %
+        custom.codex.showFiveHour = false
+        custom.codex.showWeekly = true
+        custom.codex.showPercentSign = false
+        #expect(
+            MenuBarFormatter.build(
+                provider: .codex,
+                snapshot: codexSnapshot,
+                isLoading: false,
+                loadingLabel: "Loading",
+                customization: custom
+            ).plainTitle == "w:15"
+        )
+
+        // Codex lowest + Option 1 warning highlight on (>50% normal, 21-50% warning, <=20% danger)
+        custom.codex.showFiveHour = true
+        custom.codex.showWeekly = true
+        custom.highlightWarningEnabled = true
+
+        let agyHighlighted = MenuBarFormatter.build(
+            provider: .antigravity,
+            snapshot: agySnapshot,
+            isLoading: false,
+            loadingLabel: "Loading",
+            customization: custom
+        )
+        #expect(agyHighlighted.segments[0].highlightLevel == .warning) // C42
+
+        custom.antigravity.mode = .items
+        let agyItemsHighlighted = MenuBarFormatter.build(
+            provider: .antigravity,
+            snapshot: agySnapshot,
+            isLoading: false,
+            loadingLabel: "Loading",
+            customization: custom
+        )
+        #expect(agyItemsHighlighted.segments[0].highlightLevel == .normal)  // G83
+        #expect(agyItemsHighlighted.segments[1].highlightLevel == .warning) // C42
+        #expect(agyItemsHighlighted.iconHighlightLevel == .warning)
+
+        let codexHighlighted = MenuBarFormatter.build(
+            provider: .codex,
+            snapshot: codexSnapshot,
+            isLoading: false,
+            loadingLabel: "Loading",
+            customization: custom
+        )
+        #expect(codexHighlighted.segments[0].highlightLevel == .normal) // 5h:58
+        #expect(codexHighlighted.segments[1].highlightLevel == .danger) // w:15
+        #expect(codexHighlighted.iconHighlightLevel == .danger)
+
+        // Icon-only preserves worst highlight level on icon
+        custom.codex.mode = .iconOnly
+        let codexIconOnly = MenuBarFormatter.build(
+            provider: .codex,
+            snapshot: codexSnapshot,
+            isLoading: false,
+            loadingLabel: "Loading",
+            customization: custom
+        )
+        #expect(codexIconOnly.isIconOnly == true)
+        #expect(codexIconOnly.plainTitle == "")
+        #expect(codexIconOnly.iconHighlightLevel == .danger)
+    }
 }

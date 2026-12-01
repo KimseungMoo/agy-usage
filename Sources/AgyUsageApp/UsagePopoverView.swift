@@ -26,6 +26,10 @@ struct UsagePopoverView: View {
         VStack(alignment: .leading, spacing: 11) {
             headerSection
 
+            if !store.showSettings {
+                providerTabBar
+            }
+
             ZStack(alignment: .top) {
                 usageBody
                     .opacity(store.showSettings ? 0 : 1)
@@ -37,6 +41,7 @@ struct UsagePopoverView: View {
                         .transition(.opacity)
                 }
             }
+            .frame(minHeight: 224, alignment: .top)
 
             footerSection
         }
@@ -70,18 +75,7 @@ struct UsagePopoverView: View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
                 ZStack(alignment: .bottomTrailing) {
-                    if let icon = Self.antigravityIcon {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .interpolation(.high)
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 19, height: 19)
-                    } else {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(theme.textPrimary)
-                            .frame(width: 19, height: 19)
-                    }
+                    providerHeaderIcon
 
                     Circle()
                         .fill(statusDotColor)
@@ -93,7 +87,7 @@ struct UsagePopoverView: View {
                         .offset(x: 1, y: 1)
                 }
 
-                Text("Antigravity Usage")
+                Text(store.selectedProvider.headerTitle)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(theme.textPrimary)
                     .lineLimit(1)
@@ -171,6 +165,80 @@ struct UsagePopoverView: View {
             .buttonStyle(.plain)
             .help(strings.settingsHelp)
         }
+    }
+
+    @ViewBuilder
+    private var providerHeaderIcon: some View {
+        switch store.selectedProvider {
+        case .antigravity:
+            if let icon = Self.antigravityIcon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 19, height: 19)
+            } else {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+                    .frame(width: 19, height: 19)
+            }
+        case .codex:
+            ZStack {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(theme.elevatedBackground)
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(theme.border, lineWidth: 1)
+                Image(systemName: "terminal")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+            }
+            .frame(width: 19, height: 19)
+        }
+    }
+
+    private var providerTabBar: some View {
+        HStack(spacing: 4) {
+            ForEach(UsageProvider.allCases) { provider in
+                let isSelected = (store.selectedProvider == provider)
+                Button {
+                    store.selectProvider(provider)
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(provider.displayName)
+                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? theme.textPrimary : theme.textSecondary)
+
+                        if store.isLoading(provider: provider) {
+                            ProgressView()
+                                .controlSize(.small)
+                                .scaleEffect(0.45)
+                                .frame(width: 8, height: 8)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(isSelected ? theme.cardBackground : Color.clear)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(isSelected ? theme.border : Color.clear, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(theme.elevatedBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(theme.subtleBorder, lineWidth: 1)
+        )
     }
 
     @ViewBuilder
@@ -280,10 +348,10 @@ struct UsagePopoverView: View {
             ProgressView()
                 .controlSize(.small)
             VStack(alignment: .leading, spacing: 2) {
-                Text(strings.loadingTitle)
+                Text(strings.loadingTitle(for: store.selectedProvider))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(theme.textPrimary)
-                Text(strings.loadingSubtitle)
+                Text(strings.loadingSubtitle(for: store.selectedProvider))
                     .font(.system(size: 10.5))
                     .foregroundStyle(theme.textMuted)
             }
@@ -306,7 +374,7 @@ struct UsagePopoverView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(theme.textPrimary)
 
-            Text(strings.emptyDescription(hotKey: store.hotKey.displayString))
+            Text(strings.emptyDescription(provider: store.selectedProvider, hotKey: store.hotKey.displayString))
                 .font(.system(size: 11))
                 .foregroundStyle(theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -408,6 +476,63 @@ struct UsagePopoverView: View {
     }
 
     private var settingsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            settingsTabControl
+
+            if store.settingsTab == .general {
+                generalSettingsBody
+            } else {
+                menuBarSettingsBody
+            }
+        }
+        .padding(11)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(theme.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(theme.border, lineWidth: 1)
+        )
+    }
+
+    private var settingsTabControl: some View {
+        HStack(spacing: 3) {
+            ForEach(SettingsTab.allCases, id: \.self) { tab in
+                let isSelected = (store.settingsTab == tab)
+                let title = (tab == .general) ? strings.generalTab : strings.menuBarTab
+                Button {
+                    store.settingsTab = tab
+                } label: {
+                    Text(title)
+                        .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? theme.textPrimary : theme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                .fill(isSelected ? theme.cardBackground : Color.clear)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                .strokeBorder(isSelected ? theme.border : Color.clear, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2.5)
+        .background(
+            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                .fill(theme.elevatedBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                .strokeBorder(theme.subtleBorder, lineWidth: 1)
+        )
+    }
+
+    private var generalSettingsBody: some View {
         VStack(alignment: .leading, spacing: 9) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
@@ -446,17 +571,6 @@ struct UsagePopoverView: View {
                         .buttonStyle(.plain)
                     }
                 }
-            }
-
-            HStack {
-                Text(strings.showMenuBarSummaryLabel)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(theme.textSecondary)
-                Spacer()
-                Toggle("", isOn: $store.showSummaryInMenuBar)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .labelsHidden()
             }
 
             HStack {
@@ -502,15 +616,176 @@ struct UsagePopoverView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(11)
+    }
+
+    private var menuBarSettingsBody: some View {
+        let provider = store.selectedProvider
+        let currentMode = store.menuBarCustomization.displayMode(for: provider)
+        let isIconOnly = (currentMode == .iconOnly)
+
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text(strings.displayModeLabel)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                Spacer()
+                displayModeSegmentedControl(for: provider, currentMode: currentMode)
+            }
+
+            HStack {
+                Text(strings.metricsLabel)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                Spacer()
+                metricChips(for: provider)
+                    .disabled(isIconOnly)
+                    .opacity(isIconOnly ? 0.45 : 1)
+            }
+
+            HStack {
+                Text(strings.showPercentSignLabel)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                Spacer()
+                Toggle(
+                    "",
+                    isOn: Binding(
+                        get: { store.menuBarCustomization.showPercentSign(for: provider) },
+                        set: { store.menuBarCustomization.setShowPercentSign($0, for: provider) }
+                    )
+                )
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .labelsHidden()
+                .disabled(isIconOnly)
+                .opacity(isIconOnly ? 0.45 : 1)
+            }
+
+            Divider()
+                .overlay(theme.subtleBorder)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(strings.warningHighlightLabel)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                    Spacer()
+                    Toggle(
+                        "",
+                        isOn: Binding(
+                            get: { store.menuBarCustomization.highlightWarningEnabled },
+                            set: { store.menuBarCustomization.highlightWarningEnabled = $0 }
+                        )
+                    )
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+                }
+                Text(strings.warningHighlightCaption)
+                    .font(.system(size: 10))
+                    .foregroundStyle(theme.textMuted)
+            }
+        }
+    }
+
+    private func displayModeSegmentedControl(
+        for provider: UsageProvider,
+        currentMode: MenuBarDisplayMode
+    ) -> some View {
+        HStack(spacing: 2) {
+            ForEach(MenuBarDisplayMode.allCases, id: \.self) { mode in
+                let isSelected = (currentMode == mode)
+                Button {
+                    store.menuBarCustomization.setDisplayMode(mode, for: provider)
+                } label: {
+                    Text(strings.modeLabel(mode))
+                        .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? theme.textPrimary : theme.textSecondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(isSelected ? theme.cardBackground : Color.clear)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .strokeBorder(isSelected ? theme.border : Color.clear, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(theme.cardBackground)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(theme.elevatedBackground)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(theme.border, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(theme.subtleBorder, lineWidth: 1)
         )
+    }
+
+    @ViewBuilder
+    private func metricChips(for provider: UsageProvider) -> some View {
+        switch provider {
+        case .antigravity:
+            HStack(spacing: 5) {
+                metricChip(
+                    label: strings.geminiMetricChip,
+                    isOn: Binding(
+                        get: { store.menuBarCustomization.antigravity.showGemini },
+                        set: { store.menuBarCustomization.antigravity.showGemini = $0 }
+                    )
+                )
+                metricChip(
+                    label: strings.claudeMetricChip,
+                    isOn: Binding(
+                        get: { store.menuBarCustomization.antigravity.showClaude },
+                        set: { store.menuBarCustomization.antigravity.showClaude = $0 }
+                    )
+                )
+            }
+        case .codex:
+            HStack(spacing: 5) {
+                metricChip(
+                    label: strings.fiveHourMetricChip,
+                    isOn: Binding(
+                        get: { store.menuBarCustomization.codex.showFiveHour },
+                        set: { store.menuBarCustomization.codex.showFiveHour = $0 }
+                    )
+                )
+                metricChip(
+                    label: strings.weeklyMetricChip,
+                    isOn: Binding(
+                        get: { store.menuBarCustomization.codex.showWeekly },
+                        set: { store.menuBarCustomization.codex.showWeekly = $0 }
+                    )
+                )
+            }
+        }
+    }
+
+    private func metricChip(label: String, isOn: Binding<Bool>) -> some View {
+        let active = isOn.wrappedValue
+        return Button {
+            isOn.wrappedValue.toggle()
+        } label: {
+            Text(label)
+                .font(.system(size: 10.5, weight: active ? .semibold : .medium, design: .monospaced))
+                .foregroundStyle(active ? theme.textPrimary : theme.textMuted)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3.5)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(active ? theme.elevatedBackground : Color.clear)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(active ? theme.accent.opacity(0.6) : theme.subtleBorder, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     private var languageSegmentedControl: some View {
@@ -551,7 +826,7 @@ struct UsagePopoverView: View {
     private var footerSection: some View {
         HStack(spacing: 6) {
             if store.isLoading {
-                Text(strings.footerRefreshing)
+                Text(strings.footerRefreshing(for: store.selectedProvider))
                     .font(.system(size: 10.5))
                     .foregroundStyle(theme.textMuted)
             } else if let statusNotice = store.statusNotice {

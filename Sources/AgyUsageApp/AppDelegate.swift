@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var hotKeyManager: HotKeyManager?
     private var store: UsageStore?
     private var cancellables = Set<AnyCancellable>()
+    private var appearanceObservation: NSKeyValueObservation?
     private var globalMouseMonitor: Any?
     private var localKeyMonitor: Any?
     private var uiRefreshTimer: Timer?
@@ -18,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var openMenuItem: NSMenuItem?
     private var refreshMenuItem: NSMenuItem?
     private var quitMenuItem: NSMenuItem?
+    private var lastRenderedButtonKey: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let bundleID = Bundle.main.bundleIdentifier {
@@ -52,6 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         stopUiRefreshTimer()
         removeMonitors()
+        appearanceObservation?.invalidate()
+        appearanceObservation = nil
         hotKeyManager?.unregister()
     }
 
@@ -60,20 +64,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         self.statusItem = item
 
         guard let button = item.button else { return }
-        button.image = makeStatusIcon()
-        button.imagePosition = .imageLeading
         button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         button.target = self
         button.action = #selector(handleStatusItemClick(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+
+        appearanceObservation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, let store = self.store else { return }
+                self.updateStatusButton(store: store)
+            }
+        }
+
         updateStatusButton(store: store)
     }
 
-    private func makeStatusIcon() -> NSImage? {
+    private func makeStatusIcon(highlightLevel: QuotaHighlightLevel, isDark: Bool) -> NSImage {
+        let strokeColor = highlightColor(for: highlightLevel, isDark: isDark) ?? .black
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
             let center = NSPoint(x: 9.0, y: 8.5)
-            NSColor.black.setStroke()
-            NSColor.black.setFill()
+            strokeColor.setStroke()
+            strokeColor.setFill()
 
             let outer = NSBezierPath()
             outer.appendArc(withCenter: center, radius: 6.7, startAngle: 225, endAngle: -45, clockwise: true)
@@ -91,8 +102,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             NSBezierPath(ovalIn: dotRect).fill()
             return true
         }
-        image.isTemplate = true
+        image.isTemplate = (highlightLevel == .normal)
         return image
+    }
+
+    private func highlightColor(for level: QuotaHighlightLevel, isDark: Bool) -> NSColor? {
+        switch level {
+        case .normal:
+            return nil
+        case .warning:
+            return isDark
+                ? NSColor(srgbRed: 0.984, green: 0.749, blue: 0.141, alpha: 1) // #FBBF24
+                : NSColor(srgbRed: 0.706, green: 0.325, blue: 0.035, alpha: 1) // #B45309
+        case .danger:
+            return isDark
+                ? NSColor(srgbRed: 0.973, green: 0.443, blue: 0.443, alpha: 1) // #F87171
+                : NSColor(srgbRed: 0.863, green: 0.149, blue: 0.149, alpha: 1) // #DC2626
+        }
     }
 
     private func setupPopover(store: UsageStore) {
@@ -160,19 +186,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func updateStatusButton(store: UsageStore) {
         guard let button = statusItem?.button else { return }
-        let title = store.menuBarTitle
-        let formattedTitle = title.isEmpty ? "" : " \(title)"
-        let targetPosition: NSControl.ImagePosition = title.isEmpty ? .imageOnly : .imageLeading
-        let targetTooltip = store.menuBarTooltip
+        let presentation = store.menuBarPresentation
+        let isDark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let tooltip = store.menuBarTooltip
 
-        if button.title != formattedTitle {
-            button.title = formattedTitle
+        let segmentSignature = presentation.segments
+            .map { "\($0.text)#\($0.highlightLevel.rawValue)" }
+            .joined(separator: "|")
+        let renderKey = "\(isDark)|\(presentation.iconHighlightLevel.rawValue)|\(presentation.isIconOnly)|\(presentation.plainTitle)|\(segmentSignature)|\(tooltip)"
+        guard renderKey != lastRenderedButtonKey else { return }
+        lastRenderedButtonKey = renderKey
+
+        button.image = makeStatusIcon(highlightLevel: presentation.iconHighlightLevel, isDark: isDark)
+
+        if presentation.isIconOnly {
+            button.title = ""
+            button.imagePosition = .imageOnly
+        } else if presentation.hasHighlightedSegment {
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            let attributed = NSMutableAttributedString(string: " ", attributes: [.font: font])
+
+            for (index, segment) in presentation.segments.enumerated() {
+                if index > 0 {
+                    attributed.append(NSAttributedString(string: " ", attributes: [.font: font]))
+                }
+                let color = highlightColor(for: segment.highlightLevel, isDark: isDark) ?? .labelColor
+                attributed.append(
+                    NSAttributedString(
+                        string: segment.text,
+                        attributes: [
+                            .font: font,
+                            .foregroundColor: color,
+                        ]
+                    )
+                )
+            }
+
+            if presentation.isLoadingSuffix {
+                attributed.append(
+                    NSAttributedString(
+                        string: " …",
+                        attributes: [
+                            .font: font,
+                            .foregroundColor: NSColor.secondaryLabelColor,
+                        ]
+                    )
+                )
+            }
+
+            button.attributedTitle = attributed
+            button.imagePosition = .imageLeading
+        } else {
+            button.title = " \(presentation.plainTitle)"
+            button.imagePosition = .imageLeading
         }
-        if button.imagePosition != targetPosition {
-            button.imagePosition = targetPosition
-        }
-        if button.toolTip != targetTooltip {
-            button.toolTip = targetTooltip
+
+        if button.toolTip != tooltip {
+            button.toolTip = tooltip
         }
     }
 
@@ -247,6 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         stopUiRefreshTimer()
         removeMonitors()
         store?.showSettings = false
+        store?.settingsTab = .general
     }
 
     private func installMonitors() {
@@ -299,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func startUiRefreshTimer() {
         stopUiRefreshTimer()
-        // UI-only timer while popover is open to refresh relative timestamps; never invokes `agy`.
+        // UI-only timer while popover is open to refresh relative timestamps; never invokes CLI tools.
         uiRefreshTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.store?.tickNow()

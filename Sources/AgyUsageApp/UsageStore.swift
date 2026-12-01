@@ -1,6 +1,11 @@
 import AgyUsageCore
 import Foundation
 
+enum SettingsTab: String, CaseIterable {
+    case general
+    case menuBar
+}
+
 enum StatusNoticeKind: Equatable {
     case alreadyInFlight
     case cooldownCache(seconds: Int)
@@ -14,13 +19,27 @@ enum StatusNoticeKind: Equatable {
 
 @MainActor
 final class UsageStore: ObservableObject {
-    private static let showSummaryDefaultsKey = "AgyUsage.ShowSummaryInMenuBar"
+    private static let legacyShowSummaryDefaultsKey = "AgyUsage.ShowSummaryInMenuBar"
     private static let languageDefaultsKey = "AgyUsage.AppLanguage"
+    private static let selectedProviderDefaultsKey = "AgyUsage.SelectedProvider"
+    private static let menuBarCustomizationDefaultsKey = "AgyUsage.MenuBarCustomization"
 
-    @Published private(set) var snapshot: QuotaSnapshot?
-    @Published private(set) var isLoading: Bool = false
-    @Published private var lastFetchError: Error?
-    @Published private var statusNoticeKind: StatusNoticeKind?
+    @Published var selectedProvider: UsageProvider {
+        didSet {
+            UserDefaults.standard.set(selectedProvider.rawValue, forKey: Self.selectedProviderDefaultsKey)
+        }
+    }
+    @Published var menuBarCustomization: MenuBarCustomization {
+        didSet {
+            if let data = try? JSONEncoder().encode(menuBarCustomization) {
+                UserDefaults.standard.set(data, forKey: Self.menuBarCustomizationDefaultsKey)
+            }
+        }
+    }
+    @Published private var snapshots: [UsageProvider: QuotaSnapshot] = [:]
+    @Published private var loadingProviders: Set<UsageProvider> = []
+    @Published private var fetchErrors: [UsageProvider: Error] = [:]
+    @Published private var noticeKinds: [UsageProvider: StatusNoticeKind] = [:]
     @Published private(set) var hotKey: HotKeySpec
     @Published private(set) var hotKeyMode: HotKeyMode = .unavailable
     @Published var language: AppLanguage {
@@ -28,34 +47,57 @@ final class UsageStore: ObservableObject {
             UserDefaults.standard.set(language.rawValue, forKey: Self.languageDefaultsKey)
         }
     }
-    @Published var showSummaryInMenuBar: Bool {
-        didSet {
-            UserDefaults.standard.set(showSummaryInMenuBar, forKey: Self.showSummaryDefaultsKey)
-        }
-    }
     @Published var launchAtLogin: Bool
     @Published var showSettings: Bool = false
+    @Published var settingsTab: SettingsTab = .general
     @Published var isRecordingShortcut: Bool = false
     @Published private var hotKeyRegistrationError: HotKeyRegistrationError?
     @Published private(set) var now: Date = Date()
 
     private let policy = UsagePolicy(shortcutCooldown: 60, manualCooldown: 15)
-    private let cacheStore: QuotaCacheStore
-    private let runner: AgyRunner
+    private let cacheStores: [UsageProvider: QuotaCacheStore]
+    private let agyRunner: AgyRunner
+    private let codexRunner: CodexRunner
     private let hotKeyManager: HotKeyManager
     private let launchAgentManager = LaunchAgentManager()
-    private var activeTask: Task<Void, Never>?
+    private var activeTasks: [UsageProvider: Task<Void, Never>] = [:]
 
     init(
-        cacheStore: QuotaCacheStore = QuotaCacheStore(),
-        runner: AgyRunner = AgyRunner(),
+        agyRunner: AgyRunner = AgyRunner(),
+        codexRunner: CodexRunner = CodexRunner(),
         hotKeyManager: HotKeyManager
     ) {
-        self.cacheStore = cacheStore
-        self.runner = runner
+        self.agyRunner = agyRunner
+        self.codexRunner = codexRunner
         self.hotKeyManager = hotKeyManager
         self.hotKey = hotKeyManager.currentSpec
         self.hotKeyMode = hotKeyManager.mode
+        self.cacheStores = [
+            .antigravity: QuotaCacheStore(provider: .antigravity),
+            .codex: QuotaCacheStore(provider: .codex),
+        ]
+
+        if let rawProvider = UserDefaults.standard.string(forKey: Self.selectedProviderDefaultsKey),
+           let savedProvider = UsageProvider(rawValue: rawProvider)
+        {
+            self.selectedProvider = savedProvider
+        } else {
+            self.selectedProvider = .antigravity
+        }
+
+        if let data = UserDefaults.standard.data(forKey: Self.menuBarCustomizationDefaultsKey),
+           let decoded = try? JSONDecoder().decode(MenuBarCustomization.self, from: data)
+        {
+            self.menuBarCustomization = decoded
+        } else {
+            var initial = MenuBarCustomization()
+            if UserDefaults.standard.object(forKey: Self.legacyShowSummaryDefaultsKey) != nil,
+               UserDefaults.standard.bool(forKey: Self.legacyShowSummaryDefaultsKey) == false
+            {
+                initial.antigravity.mode = .iconOnly
+            }
+            self.menuBarCustomization = initial
+        }
 
         if let rawLang = UserDefaults.standard.string(forKey: Self.languageDefaultsKey),
            let savedLang = AppLanguage(rawValue: rawLang)
@@ -65,15 +107,14 @@ final class UsageStore: ObservableObject {
             self.language = AppLanguage.systemDefault()
         }
 
-        if UserDefaults.standard.object(forKey: Self.showSummaryDefaultsKey) == nil {
-            self.showSummaryInMenuBar = true
-        } else {
-            self.showSummaryInMenuBar = UserDefaults.standard.bool(forKey: Self.showSummaryDefaultsKey)
-        }
-
         self.launchAtLogin = launchAgentManager.isEnabled()
-        // Load last cached snapshot only; never call `agy` automatically on launch.
-        self.snapshot = cacheStore.load()
+
+        // Load last cached snapshots only; never invoke CLI tools automatically on launch.
+        for provider in UsageProvider.allCases {
+            if let cached = cacheStores[provider]?.load() {
+                self.snapshots[provider] = cached
+            }
+        }
 
         hotKeyManager.onModeChanged = { [weak self] mode in
             self?.hotKeyMode = mode
@@ -84,12 +125,31 @@ final class UsageStore: ObservableObject {
         AppStrings(language: language)
     }
 
+    var snapshot: QuotaSnapshot? {
+        snapshots[selectedProvider]
+    }
+
+    var isLoading: Bool {
+        loadingProviders.contains(selectedProvider)
+    }
+
+    func isLoading(provider: UsageProvider) -> Bool {
+        loadingProviders.contains(provider)
+    }
+
+    func hasSnapshot(provider: UsageProvider) -> Bool {
+        snapshots[provider] != nil
+    }
+
     var errorMessage: String? {
-        guard let lastFetchError else { return nil }
-        if let runnerError = lastFetchError as? AgyRunnerError {
+        guard let err = fetchErrors[selectedProvider] else { return nil }
+        if let runnerError = err as? AgyRunnerError {
             return runnerError.localizedMessage(for: language)
         }
-        return lastFetchError.localizedDescription
+        if let codexError = err as? CodexRunnerError {
+            return codexError.localizedMessage(for: language)
+        }
+        return err.localizedDescription
     }
 
     var hotKeyError: String? {
@@ -101,8 +161,8 @@ final class UsageStore: ObservableObject {
     }
 
     var statusNotice: String? {
-        guard let statusNoticeKind else { return nil }
-        switch statusNoticeKind {
+        guard let kind = noticeKinds[selectedProvider] else { return nil }
+        switch kind {
         case .alreadyInFlight:
             return strings.alreadyInFlightNotice
         case .cooldownCache(let seconds):
@@ -137,61 +197,68 @@ final class UsageStore: ObservableObject {
         ) == .fetch
     }
 
-    var menuBarTitle: String {
-        guard showSummaryInMenuBar else { return "" }
-        if isLoading {
-            if let summary = snapshot?.menuBarSummary, !summary.isEmpty {
-                return "\(summary) …"
-            }
-            return strings.loadingShort
-        }
-        if let summary = snapshot?.menuBarSummary, !summary.isEmpty {
-            return summary
-        }
-        return "agy"
+    var menuBarPresentation: MenuBarPresentation {
+        MenuBarFormatter.build(
+            provider: selectedProvider,
+            snapshot: snapshot,
+            isLoading: isLoading,
+            loadingLabel: strings.loadingShort,
+            customization: menuBarCustomization
+        )
     }
 
     var menuBarTooltip: String {
         if let snapshot {
             let age = UsageParser.formatRelativeAge(since: snapshot.fetchedAt, now: now, language: language)
-            return strings.menuBarTooltip(age: age, hotKey: hotKey.displayString)
+            return strings.menuBarTooltip(provider: selectedProvider, age: age, hotKey: hotKey.displayString)
         }
-        return strings.menuBarTooltipEmpty(hotKey: hotKey.displayString)
+        return strings.menuBarTooltipEmpty(provider: selectedProvider, hotKey: hotKey.displayString)
+    }
+
+    func selectProvider(_ provider: UsageProvider) {
+        guard selectedProvider != provider else { return }
+        selectedProvider = provider
+        now = Date()
     }
 
     func tickNow() {
         now = Date()
-        if let snapshot, !isLoading {
-            let age = now.timeIntervalSince(snapshot.fetchedAt)
-            if age >= policy.shortcutCooldown, case .cooldownCache = statusNoticeKind {
-                statusNoticeKind = nil
+        for provider in UsageProvider.allCases {
+            if let snap = snapshots[provider],
+               !loadingProviders.contains(provider),
+               now.timeIntervalSince(snap.fetchedAt) >= policy.shortcutCooldown,
+               case .cooldownCache = noticeKinds[provider]
+            {
+                noticeKinds[provider] = nil
             }
         }
     }
 
     func handleTrigger(_ trigger: RefreshTrigger) {
         now = Date()
+        let provider = selectedProvider
         let decision = policy.decide(
             trigger: trigger,
-            isInFlight: isLoading,
-            lastFetchedAt: snapshot?.fetchedAt,
+            isInFlight: loadingProviders.contains(provider),
+            lastFetchedAt: snapshots[provider]?.fetchedAt,
             now: now
         )
 
         switch decision {
         case .cacheOnly:
-            if let snapshot, now.timeIntervalSince(snapshot.fetchedAt) >= policy.shortcutCooldown,
-               case .cooldownCache = statusNoticeKind
+            if let snap = snapshots[provider],
+               now.timeIntervalSince(snap.fetchedAt) >= policy.shortcutCooldown,
+               case .cooldownCache = noticeKinds[provider]
             {
-                statusNoticeKind = nil
+                noticeKinds[provider] = nil
             }
         case .alreadyInFlight:
-            statusNoticeKind = .alreadyInFlight
+            noticeKinds[provider] = .alreadyInFlight
         case .useCache(let remainingCooldown):
             let seconds = max(1, Int(ceil(remainingCooldown)))
-            statusNoticeKind = .cooldownCache(seconds: seconds)
+            noticeKinds[provider] = .cooldownCache(seconds: seconds)
         case .fetch:
-            startFetch()
+            startFetch(for: provider)
         }
     }
 
@@ -225,50 +292,58 @@ final class UsageStore: ObservableObject {
 
     func setLaunchAtLogin(_ enabled: Bool) {
         guard enabled != launchAtLogin else { return }
+        let provider = selectedProvider
         do {
             try launchAgentManager.setEnabled(enabled)
             launchAtLogin = launchAgentManager.isEnabled()
-            statusNoticeKind = enabled ? .launchAtLoginEnabled : .launchAtLoginDisabled
+            noticeKinds[provider] = enabled ? .launchAtLoginEnabled : .launchAtLoginDisabled
         } catch let error as LaunchAgentError {
             launchAtLogin = launchAgentManager.isEnabled()
             switch error {
             case .executableMissing(let path):
-                statusNoticeKind = .launchAtLoginExecutableMissing(path)
+                noticeKinds[provider] = .launchAtLoginExecutableMissing(path)
             case .launchctlFailed(let code, let stderr):
-                statusNoticeKind = .launchAtLoginLaunchctlFailed(code: code, stderr: stderr)
+                noticeKinds[provider] = .launchAtLoginLaunchctlFailed(code: code, stderr: stderr)
             }
         } catch {
             launchAtLogin = launchAgentManager.isEnabled()
-            statusNoticeKind = .launchAtLoginFailed(error.localizedDescription)
+            noticeKinds[provider] = .launchAtLoginFailed(error.localizedDescription)
         }
     }
 
-    private func startFetch() {
-        guard activeTask == nil else { return }
+    private func startFetch(for provider: UsageProvider) {
+        guard activeTasks[provider] == nil else { return }
 
-        isLoading = true
-        lastFetchError = nil
-        statusNoticeKind = nil
+        loadingProviders.insert(provider)
+        fetchErrors[provider] = nil
+        noticeKinds[provider] = nil
 
-        activeTask = Task { [runner, cacheStore] in
+        let cacheStore = cacheStores[provider] ?? QuotaCacheStore(provider: provider)
+        activeTasks[provider] = Task { [agyRunner, codexRunner] in
             defer {
-                self.isLoading = false
-                self.activeTask = nil
+                self.loadingProviders.remove(provider)
+                self.activeTasks[provider] = nil
                 self.now = Date()
             }
 
             do {
-                let fresh = try await runner.fetchUsage(timeout: 30)
-                self.snapshot = fresh
-                self.lastFetchError = nil
-                self.statusNoticeKind = nil
+                let fresh: QuotaSnapshot
+                switch provider {
+                case .antigravity:
+                    fresh = try await agyRunner.fetchUsage(timeout: 30)
+                case .codex:
+                    fresh = try await codexRunner.fetchUsage(timeout: 20)
+                }
+                self.snapshots[provider] = fresh
+                self.fetchErrors[provider] = nil
+                self.noticeKinds[provider] = nil
                 do {
                     try cacheStore.save(fresh)
                 } catch {
-                    self.statusNoticeKind = .cacheSaveFailed(error.localizedDescription)
+                    self.noticeKinds[provider] = .cacheSaveFailed(error.localizedDescription)
                 }
             } catch {
-                self.lastFetchError = error
+                self.fetchErrors[provider] = error
             }
         }
     }

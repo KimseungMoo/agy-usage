@@ -26,14 +26,6 @@ struct AppStrings: Sendable {
         isKorean ? "설정" : "Settings"
     }
 
-    var loadingTitle: String {
-        isKorean ? "agy /usage 조회 중..." : "Checking agy /usage..."
-    }
-
-    var loadingSubtitle: String {
-        isKorean ? "공식 CLI 응답을 기다리고 있습니다 (약 5~8초)" : "Waiting for official CLI response (~5–8s)"
-    }
-
     var emptyTitle: String {
         isKorean ? "아직 사용량을 조회하지 않았습니다" : "No usage fetched yet"
     }
@@ -66,10 +58,6 @@ struct AppStrings: Sendable {
         isKorean ? "권한 열기" : "Open Settings"
     }
 
-    var showMenuBarSummaryLabel: String {
-        isKorean ? "메뉴바 잔여율 표시" : "Show summary in menu bar"
-    }
-
     var launchAtLoginLabel: String {
         isKorean ? "로그인 시 자동 실행" : "Launch at login"
     }
@@ -82,8 +70,48 @@ struct AppStrings: Sendable {
         isKorean ? "앱 종료" : "Quit"
     }
 
-    var footerRefreshing: String {
-        isKorean ? "agy /usage 조회 중..." : "Checking agy /usage..."
+    var generalTab: String {
+        isKorean ? "일반" : "General"
+    }
+
+    var menuBarTab: String {
+        isKorean ? "메뉴바" : "Menu Bar"
+    }
+
+    var displayModeLabel: String {
+        isKorean ? "표시 방식" : "Display mode"
+    }
+
+    var metricsLabel: String {
+        isKorean ? "표시 항목" : "Metrics"
+    }
+
+    var showPercentSignLabel: String {
+        isKorean ? "% 기호 표시" : "Show % sign"
+    }
+
+    var warningHighlightLabel: String {
+        isKorean ? "경고 색상 강조" : "Warning highlight"
+    }
+
+    var warningHighlightCaption: String {
+        isKorean ? "≤50% 주황 · ≤20% 빨강" : "≤50% amber · ≤20% red"
+    }
+
+    var geminiMetricChip: String {
+        "G · Gemini"
+    }
+
+    var claudeMetricChip: String {
+        "C · Claude"
+    }
+
+    var fiveHourMetricChip: String {
+        isKorean ? "5h · 5시간" : "5h · 5-Hour"
+    }
+
+    var weeklyMetricChip: String {
+        isKorean ? "w · 주간" : "w · Weekly"
     }
 
     var footerManualOnly: String {
@@ -126,14 +154,39 @@ struct AppStrings: Sendable {
         isKorean ? "종료" : "Quit"
     }
 
-    func menuBarTooltip(age: String, hotKey: String) -> String {
-        "Antigravity Usage · \(age) (\(hotKey))"
+    func modeLabel(_ mode: MenuBarDisplayMode) -> String {
+        switch mode {
+        case .items: return isKorean ? "항목" : "Items"
+        case .lowest: return isKorean ? "최저" : "Min"
+        case .iconOnly: return isKorean ? "아이콘" : "Icon"
+        }
     }
 
-    func menuBarTooltipEmpty(hotKey: String) -> String {
+    func loadingTitle(for provider: UsageProvider) -> String {
+        isKorean ? "\(provider.cliCommandLabel) 조회 중..." : "Checking \(provider.cliCommandLabel)..."
+    }
+
+    func loadingSubtitle(for provider: UsageProvider) -> String {
+        switch provider {
+        case .antigravity:
+            return isKorean ? "공식 CLI 응답을 기다리고 있습니다 (약 5~8초)" : "Waiting for official CLI response (~5–8s)"
+        case .codex:
+            return isKorean ? "Codex 앱 서버에서 사용량을 읽고 있습니다 (약 1~2초)" : "Reading rate limits from Codex app-server (~1–2s)"
+        }
+    }
+
+    func footerRefreshing(for provider: UsageProvider) -> String {
+        isKorean ? "\(provider.cliCommandLabel) 조회 중..." : "Checking \(provider.cliCommandLabel)..."
+    }
+
+    func menuBarTooltip(provider: UsageProvider, age: String, hotKey: String) -> String {
+        "\(provider.headerTitle) · \(age) (\(hotKey))"
+    }
+
+    func menuBarTooltipEmpty(provider: UsageProvider, hotKey: String) -> String {
         isKorean
-            ? "Antigravity Usage · 단축키 \(hotKey)"
-            : "Antigravity Usage · Shortcut \(hotKey)"
+            ? "\(provider.headerTitle) · 단축키 \(hotKey)"
+            : "\(provider.headerTitle) · Shortcut \(hotKey)"
     }
 
     func cooldownCacheNotice(seconds: Int) -> String {
@@ -167,10 +220,17 @@ struct AppStrings: Sendable {
         return canRefresh ? "Refresh usage (⌘ R)" : "Refresh available shortly (⌘ R)"
     }
 
-    func emptyDescription(hotKey: String) -> String {
-        isKorean
-            ? "정책 준수를 위해 백그라운드 폴링 없이 단축키(\(hotKey))나 새로고침을 누를 때만 1회 호출합니다."
-            : "No background polling. Runs once only when you press \(hotKey) or Refresh."
+    func emptyDescription(provider: UsageProvider, hotKey: String) -> String {
+        switch provider {
+        case .antigravity:
+            return isKorean
+                ? "정책 준수를 위해 백그라운드 폴링 없이 단축키(\(hotKey))나 새로고침을 누를 때만 1회 호출합니다."
+                : "No background polling. Runs once only when you press \(hotKey) or Refresh."
+        case .codex:
+            return isKorean
+                ? "백그라운드 폴링 없이 단축키(\(hotKey))나 새로고침을 누를 때만 공식 Codex app-server를 1회 조회합니다."
+                : "No background polling. Queries Codex app-server once when you press \(hotKey) or Refresh."
+        }
     }
 
     func footerAgeManualOnly(age: String) -> String {

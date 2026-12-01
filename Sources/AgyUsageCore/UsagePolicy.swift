@@ -65,12 +65,21 @@ public final class QuotaCacheStore: Sendable {
         self.fileURL = fileURL
     }
 
-    public static func defaultFileURL() -> URL {
+    public convenience init(provider: UsageProvider) {
+        self.init(fileURL: Self.defaultFileURL(for: provider))
+    }
+
+    public static func defaultFileURL(for provider: UsageProvider = .antigravity) -> URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
+        let filename: String
+        switch provider {
+        case .antigravity: filename = "last-usage.json"
+        case .codex: filename = "last-codex-usage.json"
+        }
         return appSupport
             .appendingPathComponent("AgyUsage", isDirectory: true)
-            .appendingPathComponent("last-usage.json", isDirectory: false)
+            .appendingPathComponent(filename, isDirectory: false)
     }
 
     public func load() -> QuotaSnapshot? {
