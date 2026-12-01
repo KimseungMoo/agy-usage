@@ -4,7 +4,6 @@ import SwiftUI
 struct UsagePopoverView: View {
     @ObservedObject var store: UsageStore
     @Environment(\.colorScheme) private var colorScheme
-    @State private var showSettings = false
 
     let onQuit: () -> Void
 
@@ -16,12 +15,32 @@ struct UsagePopoverView: View {
         VStack(alignment: .leading, spacing: 11) {
             headerSection
 
+            ZStack(alignment: .top) {
+                usageBody
+                    .opacity(store.showSettings ? 0 : 1)
+                    .allowsHitTesting(!store.showSettings)
+                    .accessibilityHidden(store.showSettings)
+
+                if store.showSettings {
+                    settingsSection
+                        .transition(.opacity)
+                }
+            }
+
+            footerSection
+        }
+        .padding(14)
+        .frame(width: 320)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(theme.popoverBackground)
+    }
+
+    private var usageBody: some View {
+        VStack(alignment: .leading, spacing: 11) {
             if let hotKeyError = store.hotKeyError {
                 noticeBanner(text: hotKeyError, tone: .warning)
             } else if store.needsAccessibilityPermission {
                 accessibilityPermissionBanner
-            } else if let statusNotice = store.statusNotice {
-                noticeBanner(text: statusNotice, tone: .neutral)
             }
 
             if let errorMessage = store.errorMessage {
@@ -33,20 +52,7 @@ struct UsagePopoverView: View {
             }
 
             contentSection
-
-            if showSettings {
-                settingsSection
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-
-            footerSection
         }
-        .padding(14)
-        .frame(width: 320)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(theme.popoverBackground)
-        .animation(.easeOut(duration: 0.16), value: showSettings)
-        .animation(.easeOut(duration: 0.16), value: store.isLoading)
     }
 
     private var headerSection: some View {
@@ -104,15 +110,17 @@ struct UsagePopoverView: View {
             .help(store.canManualRefresh ? "사용량 새로고침 (⌘R)" : "잠시 후 다시 새로고침 가능 (⌘R)")
 
             Button {
-                showSettings.toggle()
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    store.showSettings.toggle()
+                }
             } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(showSettings ? theme.textPrimary : theme.textSecondary)
+                    .foregroundStyle(store.showSettings ? theme.textPrimary : theme.textSecondary)
                     .frame(width: 26, height: 26)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(showSettings ? theme.elevatedBackground : theme.cardBackground)
+                            .fill(store.showSettings ? theme.elevatedBackground : theme.cardBackground)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -457,6 +465,12 @@ struct UsagePopoverView: View {
                 Text("agy /usage 조회 중...")
                     .font(.system(size: 10.5))
                     .foregroundStyle(theme.textMuted)
+            } else if let statusNotice = store.statusNotice {
+                Text(statusNotice)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             } else if let snapshot = store.snapshot {
                 Text("\(UsageParser.formatRelativeAge(since: snapshot.fetchedAt, now: store.now)) · 수동 전용")
                     .font(.system(size: 10.5))

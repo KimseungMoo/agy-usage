@@ -17,6 +17,7 @@ final class UsageStore: ObservableObject {
         }
     }
     @Published var launchAtLogin: Bool
+    @Published var showSettings: Bool = false
     @Published var isRecordingShortcut: Bool = false
     @Published private(set) var hotKeyError: String?
     @Published private(set) var now: Date = Date()

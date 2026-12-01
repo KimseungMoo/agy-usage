@@ -141,9 +141,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func updateStatusButton(store: UsageStore) {
         guard let button = statusItem?.button else { return }
         let title = store.menuBarTitle
-        button.title = title.isEmpty ? "" : " \(title)"
-        button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
-        button.toolTip = store.menuBarTooltip
+        let formattedTitle = title.isEmpty ? "" : " \(title)"
+        let targetPosition: NSControl.ImagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        let targetTooltip = store.menuBarTooltip
+
+        if button.title != formattedTitle {
+            button.title = formattedTitle
+        }
+        if button.imagePosition != targetPosition {
+            button.imagePosition = targetPosition
+        }
+        if button.toolTip != targetTooltip {
+            button.toolTip = targetTooltip
+        }
     }
 
     @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
@@ -216,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         stopUiRefreshTimer()
         removeMonitors()
+        store?.showSettings = false
     }
 
     private func installMonitors() {
