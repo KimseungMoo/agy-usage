@@ -8,7 +8,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var panel: PopoverPanel?
-    private var hostingController: PopoverHostingController<UsagePopoverView>?
+    private var hostingController: NSHostingController<UsagePopoverView>?
     private var lockedPanelOriginX: CGFloat?
     private var lockedPanelTopY: CGFloat?
     private var lockedScreenVisibleFrame: NSRect?
@@ -161,17 +161,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func measuredPanelSize() -> NSSize {
+        guard let hostingController else { return NSSize(width: 320, height: 380) }
+        let fitted = hostingController.sizeThatFits(
+            in: CGSize(width: 320, height: CGFloat.greatestFiniteMagnitude)
+        )
+        return NSSize(
+            width: max(320, ceil(fitted.width)),
+            height: max(280, ceil(fitted.height))
+        )
+    }
+
     private func setupPanel(store: UsageStore) {
-        let rootView = UsagePopoverView(store: store) {
+        let rootView = UsagePopoverView(
+            store: store,
+            onPreferredSizeChanged: { [weak self] size in
+                self?.schedulePanelResize(to: size)
+            }
+        ) {
             NSApp.terminate(nil)
         }
-        let hostingController = PopoverHostingController(rootView: rootView)
+        let hostingController = NSHostingController(rootView: rootView)
         hostingController.sizingOptions = []
         hostingController.view.wantsLayer = true
         hostingController.view.layer?.backgroundColor = NSColor.clear.cgColor
 
         let panel = PopoverPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 320, height: 320),
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 380),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -188,12 +204,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.contentViewController = hostingController
 
-        hostingController.onLayout = { [weak self] size in
-            self?.schedulePanelResize(to: size)
-        }
-
         self.hostingController = hostingController
         self.panel = panel
+        panel.setContentSize(measuredPanelSize())
     }
 
     private func setupContextMenu(store: UsageStore) {
@@ -378,13 +391,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showPopover(trigger: RefreshTrigger) {
-        guard let panel, let hostingController, let button = statusItem?.button else { return }
+        guard let panel, let button = statusItem?.button else { return }
 
         if !panel.isVisible {
-            hostingController.view.layoutSubtreeIfNeeded()
-            let fitting = hostingController.view.fittingSize
-            let width = max(320, round(fitting.width))
-            let height = max(240, round(fitting.height))
+            let size = measuredPanelSize()
+            let width = size.width
+            let height = size.height
 
             if let buttonWindow = button.window {
                 let windowRect = button.convert(button.bounds, to: nil)
@@ -396,21 +408,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let rawX = round(screenRect.midX - width / 2)
                 let originX = min(max(rawX, visible.minX + 8), max(visible.minX + 8, visible.maxX - width - 8))
                 let topY = round(screenRect.minY - 6)
-                let originY = max(visible.minY + 8, topY - height)
+                let maxHeight = max(280, topY - (visible.minY + 8))
+                let finalHeight = min(height, maxHeight)
+                let originY = topY - finalHeight
 
                 lockedPanelOriginX = originX
                 lockedPanelTopY = topY
                 lockedScreenVisibleFrame = visible
-                panel.setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
+                panel.setFrame(NSRect(x: originX, y: originY, width: width, height: finalHeight), display: true)
             } else if let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
                 let originX = max(visible.minX + 8, visible.maxX - width - 16)
                 let topY = visible.maxY - 6
-                let originY = max(visible.minY + 8, topY - height)
+                let maxHeight = max(280, topY - (visible.minY + 8))
+                let finalHeight = min(height, maxHeight)
+                let originY = topY - finalHeight
 
                 lockedPanelOriginX = originX
                 lockedPanelTopY = topY
                 lockedScreenVisibleFrame = visible
-                panel.setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
+                panel.setFrame(NSRect(x: originX, y: originY, width: width, height: finalHeight), display: true)
             }
 
             panel.invalidateShadow()
@@ -426,15 +442,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func schedulePanelResize(to rawSize: CGSize) {
         guard let panel, panel.isVisible, !isUpdatingPanelFrame else { return }
-        let targetWidth = max(320, round(rawSize.width))
-        let targetHeight = max(120, round(rawSize.height))
-        guard abs(panel.frame.width - targetWidth) > 0.5 || abs(panel.frame.height - targetHeight) > 0.5 else {
-            return
-        }
+        guard rawSize.width >= 300, rawSize.height >= 240 else { return }
 
         let originX = lockedPanelOriginX ?? panel.frame.origin.x
         let topY = lockedPanelTopY ?? panel.frame.maxY
         let minY = (lockedScreenVisibleFrame?.minY ?? 0) + 8
+        let targetWidth = max(320, ceil(rawSize.width))
+        let maxHeight = max(280, topY - minY)
+        let targetHeight = min(max(280, ceil(rawSize.height)), maxHeight)
+
+        guard abs(panel.frame.width - targetWidth) > 0.5 || abs(panel.frame.height - targetHeight) > 0.5 else {
+            return
+        }
 
         DispatchQueue.main.async { [weak self] in
             guard let self, let panel = self.panel, panel.isVisible else { return }
@@ -443,7 +462,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             self.isUpdatingPanelFrame = true
             defer { self.isUpdatingPanelFrame = false }
-            let originY = max(minY, topY - targetHeight)
+            let originY = topY - targetHeight
             panel.setFrame(NSRect(x: originX, y: originY, width: targetWidth, height: targetHeight), display: true)
             panel.invalidateShadow()
         }
@@ -536,13 +555,4 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 private final class PopoverPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
-}
-
-private final class PopoverHostingController<Content: View>: NSHostingController<Content> {
-    var onLayout: ((CGSize) -> Void)?
-
-    override func viewDidLayout() {
-        super.viewDidLayout()
-        onLayout?(view.fittingSize)
-    }
 }
