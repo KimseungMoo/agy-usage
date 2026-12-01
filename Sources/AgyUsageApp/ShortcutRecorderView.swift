@@ -51,6 +51,7 @@ struct ShortcutRecorderView: View {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(isRecording ? theme.accent.opacity(0.55) : theme.border, lineWidth: 1)
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
             .help(strings.recordShortcutHelp)
@@ -71,6 +72,7 @@ struct ShortcutRecorderView: View {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(theme.subtleBorder, lineWidth: 1)
                         )
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .help(strings.resetShortcutHelp)

@@ -6,6 +6,13 @@ public enum MenuBarDisplayMode: String, CaseIterable, Codable, Sendable, Equatab
     case iconOnly
 }
 
+public enum MenuBarBaseColorPreset: String, CaseIterable, Codable, Sendable, Equatable {
+    case system
+    case highContrast
+    case emerald
+    case cyan
+}
+
 public enum QuotaHighlightLevel: String, Codable, Sendable, Equatable {
     case normal
     case warning
@@ -71,16 +78,38 @@ public struct CodexMenuBarConfig: Codable, Sendable, Equatable {
 public struct MenuBarCustomization: Codable, Sendable, Equatable {
     public var antigravity: AntigravityMenuBarConfig
     public var codex: CodexMenuBarConfig
+    public var baseColorPreset: MenuBarBaseColorPreset
     public var highlightWarningEnabled: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case antigravity
+        case codex
+        case baseColorPreset
+        case highlightWarningEnabled
+    }
 
     public init(
         antigravity: AntigravityMenuBarConfig = AntigravityMenuBarConfig(),
         codex: CodexMenuBarConfig = CodexMenuBarConfig(),
+        baseColorPreset: MenuBarBaseColorPreset = .system,
         highlightWarningEnabled: Bool = false
     ) {
         self.antigravity = antigravity
         self.codex = codex
+        self.baseColorPreset = baseColorPreset
         self.highlightWarningEnabled = highlightWarningEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.antigravity = try container.decodeIfPresent(AntigravityMenuBarConfig.self, forKey: .antigravity)
+            ?? AntigravityMenuBarConfig()
+        self.codex = try container.decodeIfPresent(CodexMenuBarConfig.self, forKey: .codex)
+            ?? CodexMenuBarConfig()
+        self.baseColorPreset = try container.decodeIfPresent(MenuBarBaseColorPreset.self, forKey: .baseColorPreset)
+            ?? .system
+        self.highlightWarningEnabled = try container.decodeIfPresent(Bool.self, forKey: .highlightWarningEnabled)
+            ?? false
     }
 
     public func displayMode(for provider: UsageProvider) -> MenuBarDisplayMode {
@@ -130,19 +159,22 @@ public struct MenuBarPresentation: Sendable, Equatable {
     public let isIconOnly: Bool
     public let isLoadingSuffix: Bool
     public let iconHighlightLevel: QuotaHighlightLevel
+    public let baseColorPreset: MenuBarBaseColorPreset
 
     public init(
         segments: [MenuBarSegment],
         fallbackText: String?,
         isIconOnly: Bool,
         isLoadingSuffix: Bool,
-        iconHighlightLevel: QuotaHighlightLevel
+        iconHighlightLevel: QuotaHighlightLevel,
+        baseColorPreset: MenuBarBaseColorPreset = .system
     ) {
         self.segments = segments
         self.fallbackText = fallbackText
         self.isIconOnly = isIconOnly
         self.isLoadingSuffix = isLoadingSuffix
         self.iconHighlightLevel = iconHighlightLevel
+        self.baseColorPreset = baseColorPreset
     }
 
     public var plainTitle: String {
@@ -177,6 +209,7 @@ public enum MenuBarFormatter {
         customization: MenuBarCustomization
     ) -> MenuBarPresentation {
         let mode = customization.displayMode(for: provider)
+        let baseColorPreset = customization.baseColorPreset
 
         guard let snapshot else {
             if isLoading && mode != .iconOnly {
@@ -185,7 +218,8 @@ public enum MenuBarFormatter {
                     fallbackText: loadingLabel,
                     isIconOnly: false,
                     isLoadingSuffix: false,
-                    iconHighlightLevel: .normal
+                    iconHighlightLevel: .normal,
+                    baseColorPreset: baseColorPreset
                 )
             }
             if mode == .iconOnly {
@@ -194,7 +228,8 @@ public enum MenuBarFormatter {
                     fallbackText: nil,
                     isIconOnly: true,
                     isLoadingSuffix: false,
-                    iconHighlightLevel: .normal
+                    iconHighlightLevel: .normal,
+                    baseColorPreset: baseColorPreset
                 )
             }
             return MenuBarPresentation(
@@ -202,7 +237,8 @@ public enum MenuBarFormatter {
                 fallbackText: provider.fallbackMenuBarLabel,
                 isIconOnly: false,
                 isLoadingSuffix: false,
-                iconHighlightLevel: .normal
+                iconHighlightLevel: .normal,
+                baseColorPreset: baseColorPreset
             )
         }
 
@@ -223,7 +259,8 @@ public enum MenuBarFormatter {
                 fallbackText: nil,
                 isIconOnly: true,
                 isLoadingSuffix: false,
-                iconHighlightLevel: worstLevel
+                iconHighlightLevel: worstLevel,
+                baseColorPreset: baseColorPreset
             )
         }
 
@@ -260,7 +297,8 @@ public enum MenuBarFormatter {
             fallbackText: nil,
             isIconOnly: false,
             isLoadingSuffix: isLoading,
-            iconHighlightLevel: worstLevel
+            iconHighlightLevel: worstLevel,
+            baseColorPreset: baseColorPreset
         )
     }
 

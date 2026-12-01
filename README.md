@@ -75,7 +75,7 @@ Other useful commands:
   - **Antigravity**: Uses `G` (Gemini) and `C` (Claude) 5-hour abbreviations (e.g., `G83 C86` or `G83% C86%`).
   - **Codex**: Uses `5h` and `w` window abbreviations (e.g., `5h:55 w:90` or `5h 55% w 90%`).
 - **Per-agent Menu Bar customization (`Settings → Menu Bar`)**: Independently configure each agent's display mode (`Items`, `Min`, or `Icon`), individual metric toggles (`G` / `C` for Antigravity, `5h` / `w` for Codex), and `%` sign display.
-- **Warning highlight (`≤50%` amber, `≤20%` red)**: Optionally highlight menu bar text and icon only when remaining quota reaches warning thresholds; stays monochrome above `50%` or when disabled.
+- **Menu bar colors (`Settings → Menu Bar`)**: Choose a base color preset (`Default`, `Contrast`, `Emerald`, or `Cyan`) that adapts to dark and light menu bars, and optionally enable warning highlights (`≤50%` amber, `≤20%` red, overriding the base color when thresholds trigger).
 - **Language & Launch at login (`Settings → General`)**: Auto-detects your macOS language on first launch (`English` / `한국어` live switch) and lets you toggle Launch at Login anytime.
 
 | Action | Control |

@@ -8,6 +8,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
+    private var popoverAnchorWindow: NSWindow?
     private var hotKeyManager: HotKeyManager?
     private var store: UsageStore?
     private var cancellables = Set<AnyCancellable>()
@@ -56,6 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         removeMonitors()
         appearanceObservation?.invalidate()
         appearanceObservation = nil
+        popoverAnchorWindow?.orderOut(nil)
+        popoverAnchorWindow = nil
         hotKeyManager?.unregister()
     }
 
@@ -79,8 +82,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         updateStatusButton(store: store)
     }
 
-    private func makeStatusIcon(highlightLevel: QuotaHighlightLevel, isDark: Bool) -> NSImage {
-        let strokeColor = highlightColor(for: highlightLevel, isDark: isDark) ?? .black
+    private func makeStatusIcon(
+        highlightLevel: QuotaHighlightLevel,
+        baseColorPreset: MenuBarBaseColorPreset,
+        isDark: Bool
+    ) -> NSImage {
+        let resolvedColor = highlightColor(for: highlightLevel, isDark: isDark)
+            ?? baseColor(for: baseColorPreset, isDark: isDark)
+        let strokeColor = resolvedColor ?? .black
+        let outerWidth: CGFloat = (baseColorPreset == .highContrast) ? 1.85 : 1.6
+        let innerWidth: CGFloat = (baseColorPreset == .highContrast) ? 1.8 : 1.55
+        let dotRadius: CGFloat = (baseColorPreset == .highContrast) ? 1.3 : 1.15
+
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
             let center = NSPoint(x: 9.0, y: 8.5)
             strokeColor.setStroke()
@@ -88,22 +101,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
             let outer = NSBezierPath()
             outer.appendArc(withCenter: center, radius: 6.7, startAngle: 225, endAngle: -45, clockwise: true)
-            outer.lineWidth = 1.6
+            outer.lineWidth = outerWidth
             outer.lineCapStyle = .round
             outer.stroke()
 
             let inner = NSBezierPath()
             inner.appendArc(withCenter: center, radius: 3.7, startAngle: 225, endAngle: 12, clockwise: true)
-            inner.lineWidth = 1.55
+            inner.lineWidth = innerWidth
             inner.lineCapStyle = .round
             inner.stroke()
 
-            let dotRect = NSRect(x: center.x - 1.15, y: center.y - 1.15, width: 2.3, height: 2.3)
+            let dotRect = NSRect(
+                x: center.x - dotRadius,
+                y: center.y - dotRadius,
+                width: dotRadius * 2,
+                height: dotRadius * 2
+            )
             NSBezierPath(ovalIn: dotRect).fill()
             return true
         }
-        image.isTemplate = (highlightLevel == .normal)
+        image.isTemplate = (resolvedColor == nil)
         return image
+    }
+
+    private func baseColor(for preset: MenuBarBaseColorPreset, isDark: Bool) -> NSColor? {
+        switch preset {
+        case .system:
+            return nil
+        case .highContrast:
+            return isDark ? .white : .black
+        case .emerald:
+            return isDark
+                ? NSColor(srgbRed: 0.204, green: 0.827, blue: 0.600, alpha: 1) // #34D399
+                : NSColor(srgbRed: 0.016, green: 0.471, blue: 0.341, alpha: 1) // #047857
+        case .cyan:
+            return isDark
+                ? NSColor(srgbRed: 0.220, green: 0.741, blue: 0.973, alpha: 1) // #38BDF8
+                : NSColor(srgbRed: 0.012, green: 0.412, blue: 0.631, alpha: 1) // #0369A1
+        }
     }
 
     private func highlightColor(for level: QuotaHighlightLevel, isDark: Bool) -> NSColor? {
@@ -193,42 +228,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let segmentSignature = presentation.segments
             .map { "\($0.text)#\($0.highlightLevel.rawValue)" }
             .joined(separator: "|")
-        let renderKey = "\(isDark)|\(presentation.iconHighlightLevel.rawValue)|\(presentation.isIconOnly)|\(presentation.plainTitle)|\(segmentSignature)|\(tooltip)"
+        let renderKey = "\(isDark)|\(presentation.baseColorPreset.rawValue)|\(presentation.iconHighlightLevel.rawValue)|\(presentation.isIconOnly)|\(presentation.plainTitle)|\(segmentSignature)|\(tooltip)"
         guard renderKey != lastRenderedButtonKey else { return }
         lastRenderedButtonKey = renderKey
 
-        button.image = makeStatusIcon(highlightLevel: presentation.iconHighlightLevel, isDark: isDark)
+        button.image = makeStatusIcon(
+            highlightLevel: presentation.iconHighlightLevel,
+            baseColorPreset: presentation.baseColorPreset,
+            isDark: isDark
+        )
 
         if presentation.isIconOnly {
             button.title = ""
             button.imagePosition = .imageOnly
-        } else if presentation.hasHighlightedSegment {
-            let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        } else if presentation.baseColorPreset != .system || presentation.hasHighlightedSegment {
+            let weight: NSFont.Weight = (presentation.baseColorPreset == .highContrast) ? .semibold : .medium
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: weight)
             let attributed = NSMutableAttributedString(string: " ", attributes: [.font: font])
+            let resolvedBase = baseColor(for: presentation.baseColorPreset, isDark: isDark)
 
-            for (index, segment) in presentation.segments.enumerated() {
-                if index > 0 {
-                    attributed.append(NSAttributedString(string: " ", attributes: [.font: font]))
-                }
-                let color = highlightColor(for: segment.highlightLevel, isDark: isDark) ?? .labelColor
-                attributed.append(
-                    NSAttributedString(
-                        string: segment.text,
-                        attributes: [
-                            .font: font,
-                            .foregroundColor: color,
-                        ]
+            if !presentation.segments.isEmpty {
+                for (index, segment) in presentation.segments.enumerated() {
+                    if index > 0 {
+                        attributed.append(NSAttributedString(string: " ", attributes: [.font: font]))
+                    }
+                    let color = highlightColor(for: segment.highlightLevel, isDark: isDark)
+                        ?? resolvedBase
+                        ?? .labelColor
+                    attributed.append(
+                        NSAttributedString(
+                            string: segment.text,
+                            attributes: [
+                                .font: font,
+                                .foregroundColor: color,
+                            ]
+                        )
                     )
-                )
-            }
+                }
 
-            if presentation.isLoadingSuffix {
+                if presentation.isLoadingSuffix {
+                    let suffixColor = resolvedBase?.withAlphaComponent(0.75) ?? NSColor.secondaryLabelColor
+                    attributed.append(
+                        NSAttributedString(
+                            string: " …",
+                            attributes: [
+                                .font: font,
+                                .foregroundColor: suffixColor,
+                            ]
+                        )
+                    )
+                }
+            } else {
+                let fallbackColor = resolvedBase ?? .labelColor
                 attributed.append(
                     NSAttributedString(
-                        string: " …",
+                        string: presentation.plainTitle,
                         attributes: [
                             .font: font,
-                            .foregroundColor: NSColor.secondaryLabelColor,
+                            .foregroundColor: fallbackColor,
                         ]
                     )
                 )
@@ -237,6 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.attributedTitle = attributed
             button.imagePosition = .imageLeading
         } else {
+            button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
             button.title = " \(presentation.plainTitle)"
             button.imagePosition = .imageLeading
         }
@@ -294,11 +352,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    private func ensurePopoverAnchorWindow(frame: NSRect, level: NSWindow.Level) -> (NSWindow, NSView) {
+        if let window = popoverAnchorWindow, let anchorView = window.contentView {
+            window.level = level
+            window.setFrame(frame, display: false)
+            anchorView.frame = NSRect(origin: .zero, size: frame.size)
+            return (window, anchorView)
+        }
+
+        let window = NSWindow(
+            contentRect: frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.isReleasedWhenClosed = false
+        window.level = level
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
+
+        let anchorView = FlippedAnchorView(frame: NSRect(origin: .zero, size: frame.size))
+        anchorView.autoresizingMask = [.width, .height]
+        window.contentView = anchorView
+
+        self.popoverAnchorWindow = window
+        return (window, anchorView)
+    }
+
     private func showPopover(trigger: RefreshTrigger) {
         guard let popover, let button = statusItem?.button else { return }
         NSApp.activate(ignoringOtherApps: true)
         if !popover.isShown {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
+            if let buttonWindow = button.window {
+                let windowRect = button.convert(button.bounds, to: nil)
+                let screenRect = buttonWindow.convertToScreen(windowRect)
+                if screenRect.width > 0 && screenRect.height > 0 {
+                    let (anchorWindow, anchorView) = ensurePopoverAnchorWindow(
+                        frame: screenRect,
+                        level: buttonWindow.level
+                    )
+                    anchorWindow.orderFrontRegardless()
+                    popover.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .maxY)
+                } else {
+                    popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
+                }
+            } else {
+                popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
+            }
         }
         store?.handleTrigger(trigger)
     }
@@ -311,11 +414,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         store?.tickNow()
         installMonitors()
         startUiRefreshTimer()
+        popover?.contentViewController?.view.window?.makeKey()
     }
 
     func popoverDidClose(_ notification: Notification) {
         stopUiRefreshTimer()
         removeMonitors()
+        popoverAnchorWindow?.orderOut(nil)
         store?.showSettings = false
         store?.settingsTab = .general
     }
@@ -382,4 +487,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         uiRefreshTimer?.invalidate()
         uiRefreshTimer = nil
     }
+}
+
+private final class FlippedAnchorView: NSView {
+    override var isFlipped: Bool { true }
 }

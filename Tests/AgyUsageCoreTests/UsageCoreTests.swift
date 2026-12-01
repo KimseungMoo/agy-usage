@@ -390,4 +390,72 @@ struct UsageCoreTests {
         #expect(codexIconOnly.plainTitle == "")
         #expect(codexIconOnly.iconHighlightLevel == .danger)
     }
+
+    @Test("Propagates baseColorPreset and decodes legacy MenuBarCustomization safely")
+    func menuBarBaseColorPresetsAndLegacyDecode() throws {
+        let agySnapshot = UsageParser.parse("""
+        Quota:
+        Gemini Models          Five Hour Limit Remaining  83%  2026-12-01 18:47 KST
+        Claude and GPT models  Five Hour Limit Remaining  86%  2026-12-01 18:31 KST
+        """)
+
+        for preset in MenuBarBaseColorPreset.allCases {
+            var custom = MenuBarCustomization(baseColorPreset: preset)
+
+            let normal = MenuBarFormatter.build(
+                provider: .antigravity,
+                snapshot: agySnapshot,
+                isLoading: false,
+                loadingLabel: "Loading",
+                customization: custom
+            )
+            #expect(normal.baseColorPreset == preset)
+
+            let empty = MenuBarFormatter.build(
+                provider: .codex,
+                snapshot: nil,
+                isLoading: false,
+                loadingLabel: "Loading",
+                customization: custom
+            )
+            #expect(empty.baseColorPreset == preset)
+
+            custom.antigravity.mode = .iconOnly
+            let iconOnly = MenuBarFormatter.build(
+                provider: .antigravity,
+                snapshot: agySnapshot,
+                isLoading: false,
+                loadingLabel: "Loading",
+                customization: custom
+            )
+            #expect(iconOnly.baseColorPreset == preset)
+        }
+
+        // Encodes and decodes baseColorPreset cleanly
+        let original = MenuBarCustomization(
+            antigravity: AntigravityMenuBarConfig(mode: .lowest, showGemini: true, showClaude: false, showPercentSign: true),
+            codex: CodexMenuBarConfig(mode: .items, showFiveHour: false, showWeekly: true, showPercentSign: false),
+            baseColorPreset: .emerald,
+            highlightWarningEnabled: true
+        )
+        let encoded = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(MenuBarCustomization.self, from: encoded)
+        #expect(decoded == original)
+
+        // Legacy JSON missing `baseColorPreset` defaults cleanly to `.system`
+        let legacyJSON = """
+        {
+          "antigravity": {"mode": "lowest", "showGemini": true, "showClaude": false, "showPercentSign": true},
+          "codex": {"mode": "items", "showFiveHour": true, "showWeekly": false, "showPercentSign": false},
+          "highlightWarningEnabled": true
+        }
+        """
+        let legacyDecoded = try JSONDecoder().decode(MenuBarCustomization.self, from: Data(legacyJSON.utf8))
+        #expect(legacyDecoded.baseColorPreset == .system)
+        #expect(legacyDecoded.antigravity.mode == .lowest)
+        #expect(legacyDecoded.antigravity.showClaude == false)
+        #expect(legacyDecoded.antigravity.showPercentSign == true)
+        #expect(legacyDecoded.codex.showWeekly == false)
+        #expect(legacyDecoded.highlightWarningEnabled == true)
+    }
 }

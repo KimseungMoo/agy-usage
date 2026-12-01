@@ -90,12 +90,16 @@ struct AppStrings: Sendable {
         isKorean ? "% 기호 표시" : "Show % sign"
     }
 
+    var baseColorLabel: String {
+        isKorean ? "기본 색상" : "Base color"
+    }
+
     var warningHighlightLabel: String {
         isKorean ? "경고 색상 강조" : "Warning highlight"
     }
 
     var warningHighlightCaption: String {
-        isKorean ? "≤50% 주황 · ≤20% 빨강" : "≤50% amber · ≤20% red"
+        isKorean ? "≤50% 주황 · ≤20% 빨강 (기본 색상보다 우선)" : "≤50% amber · ≤20% red (overrides base color)"
     }
 
     var geminiMetricChip: String {
@@ -159,6 +163,15 @@ struct AppStrings: Sendable {
         case .items: return isKorean ? "항목" : "Items"
         case .lowest: return isKorean ? "최저" : "Min"
         case .iconOnly: return isKorean ? "아이콘" : "Icon"
+        }
+    }
+
+    func baseColorPresetLabel(_ preset: MenuBarBaseColorPreset) -> String {
+        switch preset {
+        case .system: return isKorean ? "기본" : "Default"
+        case .highContrast: return isKorean ? "고대비" : "Contrast"
+        case .emerald: return isKorean ? "에메랄드" : "Emerald"
+        case .cyan: return isKorean ? "시안" : "Cyan"
         }
     }
 

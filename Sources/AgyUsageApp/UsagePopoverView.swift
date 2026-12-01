@@ -41,7 +41,7 @@ struct UsagePopoverView: View {
                         .transition(.opacity)
                 }
             }
-            .frame(minHeight: 224, alignment: .top)
+            .frame(minHeight: 248, alignment: .top)
 
             footerSection
         }
@@ -139,6 +139,7 @@ struct UsagePopoverView: View {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .strokeBorder(theme.border, lineWidth: 1)
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .buttonStyle(.plain)
             .disabled(store.isLoading || !store.canManualRefresh)
@@ -161,6 +162,7 @@ struct UsagePopoverView: View {
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .strokeBorder(theme.border, lineWidth: 1)
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .buttonStyle(.plain)
             .help(strings.settingsHelp)
@@ -226,6 +228,7 @@ struct UsagePopoverView: View {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .strokeBorder(isSelected ? theme.border : Color.clear, lineWidth: 1)
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
@@ -395,6 +398,7 @@ struct UsagePopoverView: View {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(theme.accent)
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .buttonStyle(.plain)
         }
@@ -441,6 +445,7 @@ struct UsagePopoverView: View {
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .strokeBorder(theme.border, lineWidth: 1)
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .buttonStyle(.plain)
         }
@@ -517,6 +522,7 @@ struct UsagePopoverView: View {
                             RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                                 .strokeBorder(isSelected ? theme.border : Color.clear, lineWidth: 1)
                         )
+                        .contentShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
@@ -563,11 +569,16 @@ struct UsagePopoverView: View {
                             .font(.system(size: 10))
                             .foregroundStyle(theme.warning)
                         Spacer()
-                        Button(strings.openPermissionButton) {
+                        Button {
                             store.openAccessibilitySettings()
+                        } label: {
+                            Text(strings.openPermissionButton)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(theme.accent)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 2)
+                                .contentShape(Rectangle())
                         }
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(theme.accent)
                         .buttonStyle(.plain)
                     }
                 }
@@ -612,6 +623,9 @@ struct UsagePopoverView: View {
                     }
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(theme.textSecondary)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -623,7 +637,7 @@ struct UsagePopoverView: View {
         let currentMode = store.menuBarCustomization.displayMode(for: provider)
         let isIconOnly = (currentMode == .iconOnly)
 
-        return VStack(alignment: .leading, spacing: 9) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(strings.displayModeLabel)
                     .font(.system(size: 11.5, weight: .medium))
@@ -664,7 +678,15 @@ struct UsagePopoverView: View {
             Divider()
                 .overlay(theme.subtleBorder)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(strings.baseColorLabel)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+
+                baseColorSegmentedControl
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(strings.warningHighlightLabel)
                         .font(.system(size: 11.5, weight: .medium))
@@ -711,6 +733,7 @@ struct UsagePopoverView: View {
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
                                 .strokeBorder(isSelected ? theme.border : Color.clear, lineWidth: 1)
                         )
+                        .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
@@ -724,6 +747,69 @@ struct UsagePopoverView: View {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .strokeBorder(theme.subtleBorder, lineWidth: 1)
         )
+    }
+
+    private var baseColorSegmentedControl: some View {
+        let currentPreset = store.menuBarCustomization.baseColorPreset
+        return HStack(spacing: 2) {
+            ForEach(MenuBarBaseColorPreset.allCases, id: \.self) { preset in
+                let isSelected = (currentPreset == preset)
+                Button {
+                    store.menuBarCustomization.baseColorPreset = preset
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Circle()
+                            .fill(baseColorSwatch(preset))
+                            .frame(width: 6, height: 6)
+                        Text(strings.baseColorPresetLabel(preset))
+                            .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? theme.textPrimary : theme.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(isSelected ? theme.cardBackground : Color.clear)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(isSelected ? theme.border : Color.clear, lineWidth: 1)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(theme.elevatedBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(theme.subtleBorder, lineWidth: 1)
+        )
+    }
+
+    private func baseColorSwatch(_ preset: MenuBarBaseColorPreset) -> Color {
+        let isDark = (colorScheme == .dark)
+        switch preset {
+        case .system:
+            return theme.textSecondary
+        case .highContrast:
+            return isDark ? .white : .black
+        case .emerald:
+            return isDark
+                ? Color(red: 0.204, green: 0.827, blue: 0.600) // #34D399
+                : Color(red: 0.016, green: 0.471, blue: 0.341) // #047857
+        case .cyan:
+            return isDark
+                ? Color(red: 0.220, green: 0.741, blue: 0.973) // #38BDF8
+                : Color(red: 0.012, green: 0.412, blue: 0.631) // #0369A1
+        }
     }
 
     @ViewBuilder
@@ -784,6 +870,7 @@ struct UsagePopoverView: View {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(active ? theme.accent.opacity(0.6) : theme.subtleBorder, lineWidth: 1)
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -808,6 +895,7 @@ struct UsagePopoverView: View {
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
                                 .strokeBorder(isSelected ? theme.border : Color.clear, lineWidth: 1)
                         )
+                        .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
@@ -875,21 +963,24 @@ struct UsagePopoverView: View {
                 .foregroundStyle(theme.warning)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            Button(strings.permissionSettingsButton) {
+            Button {
                 store.openAccessibilitySettings()
+            } label: {
+                Text(strings.permissionSettingsButton)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(theme.elevatedBackground)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(theme.border, lineWidth: 1)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
-            .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(theme.textPrimary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(theme.elevatedBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(theme.border, lineWidth: 1)
-            )
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 9)
