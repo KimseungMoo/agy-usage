@@ -10,6 +10,8 @@ fi
 
 INSTALL=false
 ENABLE_AUTOSTART=false
+UNIVERSAL=false
+PACKAGE_ZIP=false
 for arg in "$@"; do
   case "$arg" in
     --install)
@@ -18,9 +20,15 @@ for arg in "$@"; do
     --enable-autostart)
       ENABLE_AUTOSTART=true
       ;;
+    --universal)
+      UNIVERSAL=true
+      ;;
+    --package-zip)
+      PACKAGE_ZIP=true
+      ;;
     *)
       echo "Unknown option: $arg" >&2
-      echo "Usage: $0 [--install] [--enable-autostart]" >&2
+      echo "Usage: $0 [--install] [--enable-autostart] [--universal] [--package-zip]" >&2
       exit 1
       ;;
   esac
@@ -45,15 +53,30 @@ if [[ ! -f "$ICON_ICNS" ]]; then
   rm -rf "$ICONSET_DIR"
 fi
 
-echo "Building AgyUsage (release)..."
-swift build -c release
+if [[ "$UNIVERSAL" == true ]]; then
+  echo "Building AgyUsage (release, universal arm64 + x86_64)..."
+  swift build -c release --arch arm64 --arch x86_64
+  BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+else
+  echo "Building AgyUsage (release)..."
+  swift build -c release
+  BIN_DIR="$(swift build -c release --show-bin-path)"
+fi
 
-BIN_DIR="$(swift build -c release --show-bin-path)"
 BIN_PATH="$BIN_DIR/AgyUsage"
 
 if [[ ! -x "$BIN_PATH" ]]; then
   echo "Error: release binary not found at $BIN_PATH" >&2
   exit 1
+fi
+
+if [[ "$UNIVERSAL" == true ]]; then
+  LIPO_INFO="$(lipo -info "$BIN_PATH")"
+  echo "$LIPO_INFO"
+  if [[ "$LIPO_INFO" != *"arm64"* || "$LIPO_INFO" != *"x86_64"* ]]; then
+    echo "Error: expected universal binary (arm64 + x86_64), got: $LIPO_INFO" >&2
+    exit 1
+  fi
 fi
 
 APP_BUNDLE="$ROOT_DIR/dist/AgyUsage.app"
@@ -73,6 +96,20 @@ printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 echo "Signing $APP_BUNDLE..."
 codesign --force --deep --sign - "$APP_BUNDLE"
 codesign --verify --deep --strict "$APP_BUNDLE"
+
+if [[ "$PACKAGE_ZIP" == true ]]; then
+  if [[ "$UNIVERSAL" == true ]]; then
+    ZIP_NAME="AgyUsage-macos-universal.zip"
+  else
+    ZIP_NAME="AgyUsage-macos-$(uname -m).zip"
+  fi
+  ZIP_PATH="$ROOT_DIR/dist/$ZIP_NAME"
+  rm -f "$ZIP_PATH" "$ROOT_DIR/dist/SHA256SUMS.txt"
+  ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_PATH"
+  (cd "$ROOT_DIR/dist" && shasum -a 256 "$ZIP_NAME" > SHA256SUMS.txt)
+  echo "Packaged $ZIP_PATH"
+  echo "Checksums written to $ROOT_DIR/dist/SHA256SUMS.txt"
+fi
 
 LABEL="io.github.kimseungmoo.agy-usage"
 LEGACY_LABEL="com.sunmoo.agy-usage"

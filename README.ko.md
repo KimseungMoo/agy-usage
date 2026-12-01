@@ -27,11 +27,34 @@ AgyUsage는 팝오버 상단에서 `Antigravity`와 `Codex` 탭을 전환하며,
 
 ### 요구사항
 
-- **macOS 14.0 (Sonoma)** 이상
-- **Swift 6 / Xcode** (또는 Swift 6.0을 지원하는 Xcode Command Line Tools)
+- **macOS 14.0 (Sonoma)** 이상 (Apple Silicon · Intel Universal 지원)
 - **Antigravity CLI (`agy`)** 및/또는 **Codex CLI (`codex`)** 설치 및 로그인 완료 (터미널에서 `agy -p "/usage"` 또는 `codex`가 정상 동작하는 상태)
+- *(선택, 소스 직접 빌드 시에만 필요)* **Swift 6 / Xcode** (또는 Swift 6.0을 지원하는 Xcode Command Line Tools)
 
-### 설치
+### 간편 설치
+
+소스를 받지 않고 아래 명령어 한 줄로 바로 설치할 수 있습니다.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/KimseungMoo/agy-usage/main/scripts/install.sh | bash
+```
+
+로그인 시 자동 실행(`LaunchAgent`: `~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`)까지 함께 등록하려면 `--enable-autostart` 옵션을 전달하세요.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/KimseungMoo/agy-usage/main/scripts/install.sh | bash -s -- --enable-autostart
+```
+
+`install.sh`가 수행하는 작업:
+
+1. [GitHub Releases](https://github.com/KimseungMoo/agy-usage/releases/latest)에서 최신 `AgyUsage-macos-universal.zip`과 `SHA256SUMS.txt`를 내려받습니다.
+2. SHA-256 체크섬과 ad-hoc 코드 서명(`codesign --verify --deep --strict`)을 검증합니다.
+3. `/Applications/AgyUsage.app`에 설치하고 quarantine 속성을 해제한 뒤 앱을 실행합니다(기존 `LaunchAgent`가 있으면 설정을 유지해 다시 활성화).
+
+> **수동 다운로드:** [GitHub Releases](https://github.com/KimseungMoo/agy-usage/releases/latest)에서 `AgyUsage-macos-universal.zip`을 직접 내려받아 `AgyUsage.app`을 `/Applications`로 옮긴 뒤, ad-hoc 서명 앱 실행이 차단될 경우 `xattr -dr com.apple.quarantine /Applications/AgyUsage.app`을 실행해 주세요.
+
+<details>
+<summary>소스에서 직접 빌드 (선택)</summary>
 
 ```bash
 git clone https://github.com/KimseungMoo/agy-usage.git
@@ -40,19 +63,15 @@ swift test
 bash scripts/build-app.sh --install
 ```
 
-설치 후 `/Applications/AgyUsage.app`을 실행합니다.
-
-로그인 시 자동 실행되도록 사용자 `LaunchAgent`(`~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`)까지 등록하려면 `--enable-autostart` 옵션을 함께 전달합니다.
+로그인 시 자동 실행(`LaunchAgent`)까지 함께 등록하려면 `--enable-autostart` 옵션을 추가합니다.
 
 ```bash
 bash scripts/build-app.sh --install --enable-autostart
 ```
 
-> **참고:** `~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist` 파일이 이미 있으면 `bash scripts/build-app.sh --install`만 실행해도 기존 LaunchAgent 설정을 유지하고 다시 활성화합니다.
-
 `scripts/build-app.sh`가 수행하는 작업:
 
-1. 릴리즈 Swift 바이너리를 빌드합니다(`swift build -c release`).
+1. 릴리즈 Swift 바이너리를 빌드합니다(`swift build -c release`, `--universal --package-zip` 지정 시 `dist/AgyUsage-macos-universal.zip`과 `dist/SHA256SUMS.txt` 생성).
 2. `Resources/Info.plist`와 `Resources/AppIcon.icns`를 묶어 `AgyUsage.app` 번들을 만들고 ad-hoc 서명합니다(`codesign --force --deep --sign -`).
 3. `--install` 지정 시 `/Applications/AgyUsage.app`에 설치하고 LaunchServices 및 Spotlight 메타데이터를 갱신합니다.
 4. `--enable-autostart` 지정 시(또는 `--install` 실행 시 기존 LaunchAgent plist가 있을 때) `~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`를 작성하고 부트스트랩합니다.
@@ -68,6 +87,8 @@ bash scripts/build-app.sh --install --enable-autostart
   /Applications/AgyUsage.app/Contents/MacOS/AgyUsage --check-once
   /Applications/AgyUsage.app/Contents/MacOS/AgyUsage --check-codex-once
   ```
+
+</details>
 
 ## 사용법, 메뉴바 커스텀 및 단축키
 

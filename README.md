@@ -27,11 +27,34 @@ AgyUsage switches cleanly between `Antigravity` and `Codex` tabs, shows only the
 
 ### Requirements
 
-- **macOS 14.0 (Sonoma)** or later
-- **Swift 6 / Xcode** (or Xcode Command Line Tools with Swift 6.0)
+- **macOS 14.0 (Sonoma)** or later (Apple Silicon & Intel Universal)
 - **Antigravity CLI (`agy`)** and/or **Codex CLI (`codex`)** installed and signed in (`agy -p "/usage"` or `codex` working in terminal)
+- *(Optional, only for building from source)* **Swift 6 / Xcode** (or Xcode Command Line Tools with Swift 6.0)
 
-### Install
+### Quick Install
+
+Install in one command without cloning the repository:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/KimseungMoo/agy-usage/main/scripts/install.sh | bash
+```
+
+To also register a per-user `LaunchAgent` (`~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`) so AgyUsage starts automatically at login:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/KimseungMoo/agy-usage/main/scripts/install.sh | bash -s -- --enable-autostart
+```
+
+What `install.sh` does:
+
+1. Downloads the latest universal `AgyUsage-macos-universal.zip` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/KimseungMoo/agy-usage/releases/latest).
+2. Verifies the SHA-256 checksum and ad-hoc code signature (`codesign --verify --deep --strict`).
+3. Installs the bundle to `/Applications/AgyUsage.app`, clears quarantine metadata, and launches the app (preserving and re-bootstrapping any existing `LaunchAgent`).
+
+> **Manual download:** You can also download `AgyUsage-macos-universal.zip` directly from [GitHub Releases](https://github.com/KimseungMoo/agy-usage/releases/latest), move `AgyUsage.app` to `/Applications`, and run `xattr -dr com.apple.quarantine /Applications/AgyUsage.app` if macOS blocks the ad-hoc signed bundle.
+
+<details>
+<summary>Build from Source (optional)</summary>
 
 ```bash
 git clone https://github.com/KimseungMoo/agy-usage.git
@@ -40,19 +63,15 @@ swift test
 bash scripts/build-app.sh --install
 ```
 
-Then open `/Applications/AgyUsage.app`.
-
-To also register a per-user `LaunchAgent` (`~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`) so AgyUsage starts at login, opt in with `--enable-autostart`:
+Pass `--enable-autostart` to also register the login `LaunchAgent`:
 
 ```bash
 bash scripts/build-app.sh --install --enable-autostart
 ```
 
-> **Note:** If `~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist` already exists, running `bash scripts/build-app.sh --install` preserves and re-enables that existing LaunchAgent.
-
 What `scripts/build-app.sh` does:
 
-1. Builds the release Swift binary (`swift build -c release`).
+1. Builds the release Swift binary (`swift build -c release`, or pass `--universal --package-zip` to emit `dist/AgyUsage-macos-universal.zip` and `dist/SHA256SUMS.txt`).
 2. Bundles `AgyUsage.app` with `Resources/Info.plist` and `Resources/AppIcon.icns`, and applies ad-hoc code signing (`codesign --force --deep --sign -`).
 3. With `--install`, copies the app to `/Applications/AgyUsage.app` and refreshes LaunchServices / Spotlight metadata.
 4. With `--enable-autostart` (or when a LaunchAgent plist already exists during `--install`), writes and bootstraps `~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`.
@@ -68,6 +87,8 @@ Other useful commands:
   /Applications/AgyUsage.app/Contents/MacOS/AgyUsage --check-once
   /Applications/AgyUsage.app/Contents/MacOS/AgyUsage --check-codex-once
   ```
+
+</details>
 
 ## Usage, Menu Bar Customization & Shortcuts
 

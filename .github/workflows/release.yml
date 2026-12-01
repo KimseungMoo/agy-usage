@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create or update (leave empty when triggered by tag)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build universal bundle and zip
+        run: |
+          bash scripts/build-app.sh --universal --package-zip
+          lipo -info dist/AgyUsage.app/Contents/MacOS/AgyUsage
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          if [[ -z "$TAG" || "$TAG" == "main" ]]; then
+            echo "Error: a release tag (e.g. v0.2.0) is required." >&2
+            exit 1
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/AgyUsage-macos-universal.zip dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" dist/AgyUsage-macos-universal.zip dist/SHA256SUMS.txt --title "$TAG" --generate-notes
+          fi
