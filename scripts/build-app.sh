@@ -78,12 +78,11 @@ LABEL="com.sunmoo.agy-usage"
 UID_NUM="$(id -u)"
 LAUNCH_AGENTS_DIR="$HOME/Library/LaunchAgents"
 PLIST_PATH="$LAUNCH_AGENTS_DIR/$LABEL.plist"
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+DEST_APP="/Applications/AgyUsage.app"
+LEGACY_APP="$HOME/Applications/AgyUsage.app"
 
 if [[ "$INSTALL" == true ]]; then
-  DEST_DIR="$HOME/Applications"
-  DEST_APP="$DEST_DIR/AgyUsage.app"
-  mkdir -p "$DEST_DIR"
-
   launchctl bootout "gui/$UID_NUM/$LABEL" 2>/dev/null || true
   if pgrep -x "AgyUsage" >/dev/null 2>&1; then
     echo "Stopping running AgyUsage instance..."
@@ -91,15 +90,28 @@ if [[ "$INSTALL" == true ]]; then
     sleep 0.5
   fi
 
+  if [[ -e "$LEGACY_APP" ]]; then
+    echo "Removing legacy bundle at $LEGACY_APP..."
+    "$LSREGISTER" -u "$LEGACY_APP" 2>/dev/null || true
+    rm -rf "$LEGACY_APP"
+  fi
+
   rm -rf "$DEST_APP"
   ditto "$APP_BUNDLE" "$DEST_APP"
   codesign --verify --deep --strict "$DEST_APP"
   touch "$DEST_APP"
+
+  # Remove staging bundle after install so Spotlight indexes only /Applications/AgyUsage.app.
+  "$LSREGISTER" -u "$APP_BUNDLE" 2>/dev/null || true
+  rm -rf "$APP_BUNDLE"
+
+  "$LSREGISTER" -f -R "$DEST_APP" 2>/dev/null || true
+  mdimport "$DEST_APP" 2>/dev/null || true
   echo "Installed to $DEST_APP"
 fi
 
 if [[ "$ENABLE_AUTOSTART" == true || ( "$INSTALL" == true && -f "$PLIST_PATH" ) ]]; then
-  EXE_PATH="$HOME/Applications/AgyUsage.app/Contents/MacOS/AgyUsage"
+  EXE_PATH="$DEST_APP/Contents/MacOS/AgyUsage"
   if [[ ! -x "$EXE_PATH" ]]; then
     echo "Error: installed executable not found at $EXE_PATH (pass --install with --enable-autostart)" >&2
     exit 1
@@ -137,4 +149,4 @@ PLIST
   echo "LaunchAgent enabled & bootstrapped: $PLIST_PATH"
 fi
 
-echo "Done: $APP_BUNDLE"
+echo "Done."

@@ -1,6 +1,13 @@
 import AppKit
+import ApplicationServices
 import Carbon.HIToolbox
 import Foundation
+
+public enum HotKeyMode: Equatable, Sendable {
+    case eventTap
+    case carbonFallback
+    case unavailable
+}
 
 public struct HotKeySpec: Codable, Equatable, Sendable {
     public let keyCode: UInt32
@@ -22,6 +29,15 @@ public struct HotKeySpec: Codable, Equatable, Sendable {
         if flags.contains(.option) { result |= UInt32(optionKey) }
         if flags.contains(.shift) { result |= UInt32(shiftKey) }
         if flags.contains(.command) { result |= UInt32(cmdKey) }
+        return result
+    }
+
+    public var cgEventFlags: CGEventFlags {
+        var result: CGEventFlags = []
+        if (carbonModifiers & UInt32(controlKey)) != 0 { result.insert(.maskControl) }
+        if (carbonModifiers & UInt32(optionKey)) != 0 { result.insert(.maskAlternate) }
+        if (carbonModifiers & UInt32(shiftKey)) != 0 { result.insert(.maskShift) }
+        if (carbonModifiers & UInt32(cmdKey)) != 0 { result.insert(.maskCommand) }
         return result
     }
 
@@ -115,6 +131,94 @@ public struct HotKeySpec: Codable, Equatable, Sendable {
     }
 }
 
+private final class HotKeyTapState: @unchecked Sendable {
+    static let shared = HotKeyTapState()
+
+    private static let relevantMask: CGEventFlags = [
+        .maskControl,
+        .maskAlternate,
+        .maskShift,
+        .maskCommand,
+    ]
+
+    private let lock = NSLock()
+    private var keyCode: Int64 = Int64(kVK_ANSI_U)
+    private var modifierFlags: CGEventFlags = [.maskControl, .maskAlternate]
+    private var isPaused = false
+    private var swallowedKeyCode: Int64?
+    private var eventTap: CFMachPort?
+
+    func configure(spec: HotKeySpec) {
+        lock.lock()
+        keyCode = Int64(spec.keyCode)
+        modifierFlags = spec.cgEventFlags
+        swallowedKeyCode = nil
+        lock.unlock()
+    }
+
+    func setPaused(_ paused: Bool) {
+        lock.lock()
+        isPaused = paused
+        swallowedKeyCode = nil
+        lock.unlock()
+    }
+
+    func setEventTap(_ tap: CFMachPort?) {
+        lock.lock()
+        eventTap = tap
+        lock.unlock()
+    }
+
+    func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            lock.lock()
+            let tap = eventTap
+            lock.unlock()
+            if let tap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            return Unmanaged.passUnretained(event)
+        }
+
+        let incomingKeyCode = event.getIntegerValueField(.keyboardEventKeycode)
+
+        if type == .keyUp {
+            lock.lock()
+            let shouldSwallow = (swallowedKeyCode == incomingKeyCode)
+            if shouldSwallow {
+                swallowedKeyCode = nil
+            }
+            lock.unlock()
+            return shouldSwallow ? nil : Unmanaged.passUnretained(event)
+        }
+
+        guard type == .keyDown else {
+            return Unmanaged.passUnretained(event)
+        }
+
+        let currentFlags = event.flags.intersection(Self.relevantMask)
+
+        lock.lock()
+        let matches = !isPaused && incomingKeyCode == keyCode && currentFlags == modifierFlags
+        if matches {
+            swallowedKeyCode = incomingKeyCode
+        }
+        lock.unlock()
+
+        guard matches else {
+            return Unmanaged.passUnretained(event)
+        }
+
+        if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+            Task { @MainActor in
+                HotKeyManager.handleTriggered()
+            }
+        }
+        // Return nil so the keystroke is consumed before Raycast or any frontmost app sees it.
+        return nil
+    }
+}
+
 @MainActor
 final class HotKeyManager {
     private static let hotKeySignature: OSType = 0x4147_5955 // 'AGYU'
@@ -123,11 +227,24 @@ final class HotKeyManager {
 
     private static weak var activeDispatcher: HotKeyManager?
 
+    private var eventTapRunLoopSource: CFRunLoopSource?
+    private var eventTapPort: CFMachPort?
     private var eventHandlerRef: EventHandlerRef?
     private var hotKeyRef: EventHotKeyRef?
+    private var permissionPollTimer: Timer?
     private var isPaused = false
+
     private(set) var currentSpec: HotKeySpec
+    private(set) var mode: HotKeyMode = .unavailable {
+        didSet {
+            if mode != oldValue {
+                onModeChanged?(mode)
+            }
+        }
+    }
+
     var onTrigger: (() -> Void)?
+    var onModeChanged: ((HotKeyMode) -> Void)?
 
     init() {
         self.currentSpec = Self.loadSavedSpec()
@@ -150,15 +267,122 @@ final class HotKeyManager {
     }
 
     @discardableResult
+    static func requestAccessibilityPermission(prompt: Bool) -> Bool {
+        let options = ["AXTrustedCheckOptionPrompt": prompt] as CFDictionary
+        return AXIsProcessTrustedWithOptions(options)
+    }
+
+    static func openAccessibilitySettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else {
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    @discardableResult
     func register(spec: HotKeySpec) -> String? {
         currentSpec = spec
         Self.saveSpec(spec)
         Self.activeDispatcher = self
 
-        installEventHandlerIfNeeded()
-        unregisterHotKeyOnly()
+        HotKeyTapState.shared.configure(spec: spec)
 
-        guard !isPaused else { return nil }
+        guard !isPaused else {
+            unregisterCarbonHotKeyOnly()
+            return nil
+        }
+
+        if installEventTapIfPossible() {
+            stopPermissionPollTimer()
+            unregisterCarbonHotKeyOnly()
+            mode = .eventTap
+            return nil
+        }
+
+        let carbonError = registerCarbonFallback(spec: spec)
+        mode = (carbonError == nil) ? .carbonFallback : .unavailable
+        startPermissionPollTimer()
+        return carbonError
+    }
+
+    func pause() {
+        isPaused = true
+        HotKeyTapState.shared.setPaused(true)
+        unregisterCarbonHotKeyOnly()
+        stopPermissionPollTimer()
+    }
+
+    @discardableResult
+    func resume() -> String? {
+        isPaused = false
+        HotKeyTapState.shared.setPaused(false)
+        return register(spec: currentSpec)
+    }
+
+    func unregister() {
+        stopPermissionPollTimer()
+        teardownEventTap()
+        unregisterCarbonHotKeyOnly()
+        if let handler = eventHandlerRef {
+            RemoveEventHandler(handler)
+            eventHandlerRef = nil
+        }
+        mode = .unavailable
+    }
+
+    private func installEventTapIfPossible() -> Bool {
+        if let tap = eventTapPort {
+            CGEvent.tapEnable(tap: tap, enable: true)
+            if CGEvent.tapIsEnabled(tap: tap) {
+                return true
+            }
+            teardownEventTap()
+        }
+
+        let eventMask = CGEventMask(1) << CGEventType.keyDown.rawValue
+            | CGEventMask(1) << CGEventType.keyUp.rawValue
+
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: eventMask,
+            callback: cgEventTapCallback,
+            userInfo: nil
+        ) else {
+            return false
+        }
+
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CFMachPortInvalidate(tap)
+            return false
+        }
+
+        eventTapPort = tap
+        eventTapRunLoopSource = source
+        HotKeyTapState.shared.setEventTap(tap)
+
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        return true
+    }
+
+    private func teardownEventTap() {
+        HotKeyTapState.shared.setEventTap(nil)
+        if let source = eventTapRunLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            eventTapRunLoopSource = nil
+        }
+        if let tap = eventTapPort {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            eventTapPort = nil
+        }
+    }
+
+    private func registerCarbonFallback(spec: HotKeySpec) -> String? {
+        installCarbonHandlerIfNeeded()
+        unregisterCarbonHotKeyOnly()
 
         let hotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: Self.hotKeyIDValue)
         var newRef: EventHotKeyRef?
@@ -166,7 +390,7 @@ final class HotKeyManager {
             spec.keyCode,
             spec.carbonModifiers,
             hotKeyID,
-            GetApplicationEventTarget(),
+            GetEventDispatcherTarget(),
             0,
             &newRef
         )
@@ -179,33 +403,14 @@ final class HotKeyManager {
         return "단축키 \(spec.displayString) 등록 실패 (다른 앱과 충돌 가능, 코드 \(status))"
     }
 
-    func pause() {
-        isPaused = true
-        unregisterHotKeyOnly()
-    }
-
-    @discardableResult
-    func resume() -> String? {
-        isPaused = false
-        return register(spec: currentSpec)
-    }
-
-    func unregister() {
-        unregisterHotKeyOnly()
-        if let handler = eventHandlerRef {
-            RemoveEventHandler(handler)
-            eventHandlerRef = nil
-        }
-    }
-
-    private func unregisterHotKeyOnly() {
+    private func unregisterCarbonHotKeyOnly() {
         if let ref = hotKeyRef {
             UnregisterEventHotKey(ref)
             hotKeyRef = nil
         }
     }
 
-    private func installEventHandlerIfNeeded() {
+    private func installCarbonHandlerIfNeeded() {
         guard eventHandlerRef == nil else { return }
 
         var eventSpec = EventTypeSpec(
@@ -215,8 +420,8 @@ final class HotKeyManager {
 
         var newHandler: EventHandlerRef?
         let status = InstallEventHandler(
-            GetApplicationEventTarget(),
-            hotKeyCallback,
+            GetEventDispatcherTarget(),
+            carbonHotKeyCallback,
             1,
             &eventSpec,
             nil,
@@ -227,13 +432,44 @@ final class HotKeyManager {
         }
     }
 
+    private func startPermissionPollTimer() {
+        guard permissionPollTimer == nil else { return }
+        // Accessibility-check-only timer while waiting for user permission; never invokes `agy`.
+        permissionPollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.isPaused else { return }
+                if AXIsProcessTrusted() {
+                    _ = self.register(spec: self.currentSpec)
+                }
+            }
+        }
+    }
+
+    private func stopPermissionPollTimer() {
+        permissionPollTimer?.invalidate()
+        permissionPollTimer = nil
+    }
+
+    fileprivate static func handleTriggered() {
+        activeDispatcher?.onTrigger?()
+    }
+
     fileprivate static func handleCarbonHotKeyEvent(id: UInt32) {
         guard id == hotKeyIDValue else { return }
-        activeDispatcher?.onTrigger?()
+        handleTriggered()
     }
 }
 
-private func hotKeyCallback(
+private func cgEventTapCallback(
+    _ proxy: CGEventTapProxy,
+    _ type: CGEventType,
+    _ event: CGEvent,
+    _ userInfo: UnsafeMutableRawPointer?
+) -> Unmanaged<CGEvent>? {
+    HotKeyTapState.shared.handleEvent(type: type, event: event)
+}
+
+private func carbonHotKeyCallback(
     _ nextHandler: EventHandlerCallRef?,
     _ event: EventRef?,
     _ userData: UnsafeMutableRawPointer?

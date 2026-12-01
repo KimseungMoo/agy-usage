@@ -36,6 +36,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self?.togglePopoverFromShortcut()
         }
         usageStore.applyInitialHotKeyRegistration()
+        if usageStore.needsAccessibilityPermission {
+            HotKeyManager.requestAccessibilityPermission(prompt: true)
+        }
 
         setupStatusItem(store: usageStore)
         setupPopover(store: usageStore)

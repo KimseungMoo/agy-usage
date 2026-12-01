@@ -18,6 +18,8 @@ struct UsagePopoverView: View {
 
             if let hotKeyError = store.hotKeyError {
                 noticeBanner(text: hotKeyError, tone: .warning)
+            } else if store.needsAccessibilityPermission {
+                accessibilityPermissionBanner
             } else if let statusNotice = store.statusNotice {
                 noticeBanner(text: statusNotice, tone: .neutral)
             }
@@ -354,18 +356,42 @@ struct UsagePopoverView: View {
 
     private var settingsSection: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Text("단축키")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(theme.textSecondary)
-                Spacer()
-                ShortcutRecorderView(
-                    currentSpec: store.hotKey,
-                    theme: theme,
-                    onRecordingChanged: { store.setRecordingShortcut($0) },
-                    onSelect: { store.updateHotKey($0) },
-                    onReset: { store.resetHotKeyToDefault() }
-                )
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("단축키")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                    Spacer()
+                    ShortcutRecorderView(
+                        currentSpec: store.hotKey,
+                        theme: theme,
+                        onRecordingChanged: { store.setRecordingShortcut($0) },
+                        onSelect: { store.updateHotKey($0) },
+                        onReset: { store.resetHotKeyToDefault() }
+                    )
+                }
+
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(store.hotKeyMode == .eventTap ? theme.healthy : theme.warning)
+                        .frame(width: 5, height: 5)
+                    if store.hotKeyMode == .eventTap {
+                        Text("최상위 우선순위 활성")
+                            .font(.system(size: 10))
+                            .foregroundStyle(theme.healthy)
+                    } else {
+                        Text("기본 모드 · 손쉬운 사용 권한 필요")
+                            .font(.system(size: 10))
+                            .foregroundStyle(theme.warning)
+                        Spacer()
+                        Button("권한 열기") {
+                            store.openAccessibilitySettings()
+                        }
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(theme.accent)
+                        .buttonStyle(.plain)
+                    }
+                }
             }
 
             HStack {
@@ -454,6 +480,45 @@ struct UsagePopoverView: View {
         case neutral
         case warning
         case danger
+    }
+
+    private var accessibilityPermissionBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "hand.raised.fill")
+                .font(.system(size: 10.5))
+                .foregroundStyle(theme.warning)
+            Text("최상위 단축키(\(store.hotKey.displayString)) 적용을 위해 손쉬운 사용 권한이 필요합니다")
+                .font(.system(size: 10.5))
+                .foregroundStyle(theme.warning)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button("권한 설정") {
+                store.openAccessibilitySettings()
+            }
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(theme.textPrimary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(theme.elevatedBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(theme.border, lineWidth: 1)
+            )
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(theme.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(theme.warning.opacity(0.4), lineWidth: 1)
+        )
     }
 
     private func noticeBanner(text: String, tone: NoticeTone) -> some View {

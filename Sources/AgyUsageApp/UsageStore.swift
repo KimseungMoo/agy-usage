@@ -10,6 +10,7 @@ final class UsageStore: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var statusNotice: String?
     @Published private(set) var hotKey: HotKeySpec
+    @Published private(set) var hotKeyMode: HotKeyMode = .unavailable
     @Published var showSummaryInMenuBar: Bool {
         didSet {
             UserDefaults.standard.set(showSummaryInMenuBar, forKey: Self.showSummaryDefaultsKey)
@@ -36,6 +37,7 @@ final class UsageStore: ObservableObject {
         self.runner = runner
         self.hotKeyManager = hotKeyManager
         self.hotKey = hotKeyManager.currentSpec
+        self.hotKeyMode = hotKeyManager.mode
 
         if UserDefaults.standard.object(forKey: Self.showSummaryDefaultsKey) == nil {
             self.showSummaryInMenuBar = true
@@ -46,6 +48,14 @@ final class UsageStore: ObservableObject {
         self.launchAtLogin = launchAgentManager.isEnabled()
         // Load last cached snapshot only; never call `agy` automatically on launch.
         self.snapshot = cacheStore.load()
+
+        hotKeyManager.onModeChanged = { [weak self] mode in
+            self?.hotKeyMode = mode
+        }
+    }
+
+    var needsAccessibilityPermission: Bool {
+        hotKeyMode != .eventTap
     }
 
     var canManualRefresh: Bool {
@@ -133,6 +143,12 @@ final class UsageStore: ObservableObject {
 
     func applyInitialHotKeyRegistration() {
         hotKeyError = hotKeyManager.register(spec: hotKey)
+        hotKeyMode = hotKeyManager.mode
+    }
+
+    func openAccessibilitySettings() {
+        HotKeyManager.requestAccessibilityPermission(prompt: true)
+        HotKeyManager.openAccessibilitySettings()
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {

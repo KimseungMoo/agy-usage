@@ -34,9 +34,7 @@ struct LaunchAgentManager: Sendable {
         {
             return exePath
         }
-        return fileManager.homeDirectoryForCurrentUser
-            .appendingPathComponent("Applications/AgyUsage.app/Contents/MacOS/AgyUsage")
-            .path
+        return "/Applications/AgyUsage.app/Contents/MacOS/AgyUsage"
     }
 
     func isEnabled() -> Bool {
