@@ -17,6 +17,11 @@ English | [한국어](README.ko.md)
 
 ---
 
+<p align="center">
+  <img src="docs/screenshot-en.png" width="300" alt="AgyUsage popover (English)" />
+  <img src="docs/screenshot-ko.png" width="300" alt="AgyUsage popover (Korean)" />
+</p>
+
 ## Features
 
 - **Always-Visible Menu Bar Summary**: Displays the latest cached 5-hour remaining quota right in the macOS menu bar (for example, `G88 C86`), with a toggle to show the icon only.
@@ -90,6 +95,9 @@ Optional flags:
 ```text
 agy-usage/
 ├── Package.swift
+├── docs/
+│   ├── screenshot-en.png
+│   └── screenshot-ko.png
 ├── Resources/
 │   ├── AppIcon.icns
 │   ├── AppIcon.png

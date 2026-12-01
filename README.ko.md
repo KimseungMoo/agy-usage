@@ -17,6 +17,11 @@ Antigravity CLI(`agy`)의 모델 잔여 사용량을 필요할 때만 깔끔하�
 
 ---
 
+<p align="center">
+  <img src="docs/screenshot-ko.png" width="300" alt="AgyUsage 팝오버 (한국어)" />
+  <img src="docs/screenshot-en.png" width="300" alt="AgyUsage 팝오버 (영어)" />
+</p>
+
 ## 주요 기능
 
 - **메뉴바 상시 노출**: 마지막 조회 기준 5시간 잔여율을 메뉴바에 간결하게 표시합니다(예: `G88 C86`). 설정에서 숫자 없이 아이콘만 표시할 수도 있습니다.
@@ -90,6 +95,9 @@ bash scripts/build-app.sh --install --enable-autostart
 ```text
 agy-usage/
 ├── Package.swift
+├── docs/
+│   ├── screenshot-en.png
+│   └── screenshot-ko.png
 ├── Resources/
 │   ├── AppIcon.icns
 │   ├── AppIcon.png
