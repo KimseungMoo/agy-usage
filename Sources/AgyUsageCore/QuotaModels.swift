@@ -95,7 +95,9 @@ public struct QuotaSnapshot: Codable, Sendable, Equatable {
         let parts: [String] = groups.compactMap { group in
             let primary = group.entries.first(where: { $0.windowType == .fiveHour }) ?? group.entries.first
             guard let entry = primary else { return nil }
-            return "\(group.shortCode)\(entry.remainingPercent)"
+            return group.shortCode.isEmpty
+                ? "\(entry.remainingPercent)%"
+                : "\(group.shortCode)\(entry.remainingPercent)"
         }
         return parts.joined(separator: " ")
     }

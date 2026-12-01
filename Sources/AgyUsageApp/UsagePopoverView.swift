@@ -239,19 +239,21 @@ struct UsagePopoverView: View {
 
                 Spacer()
 
-                Text(group.shortCode)
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(theme.textSecondary)
-                    .padding(.horizontal, 5.5)
-                    .padding(.vertical, 1.5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(theme.elevatedBackground)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .strokeBorder(theme.subtleBorder, lineWidth: 1)
-                    )
+                if store.selectedProvider == .antigravity && !group.shortCode.isEmpty {
+                    Text(group.shortCode)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(theme.textSecondary)
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 1.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(theme.elevatedBackground)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .strokeBorder(theme.subtleBorder, lineWidth: 1)
+                        )
+                }
             }
 
             VStack(alignment: .leading, spacing: 9) {

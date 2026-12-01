@@ -210,7 +210,7 @@ struct UsageCoreTests {
         #expect(snapshot.groups.count == 1)
         let codex = snapshot.groups[0]
         #expect(codex.name == "Codex")
-        #expect(codex.shortCode == "X")
+        #expect(codex.shortCode.isEmpty)
         #expect(codex.entries.count == 2)
         #expect(codex.entries[0].windowType == .fiveHour)
         #expect(codex.entries[0].remainingPercent == 58)

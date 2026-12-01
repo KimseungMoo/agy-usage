@@ -209,7 +209,7 @@ public struct CodexRunner: Sendable {
             return lhs.limitLabel < rhs.limitLabel
         }
 
-        let group = QuotaGroup(name: "Codex", shortCode: "X", entries: sorted)
+        let group = QuotaGroup(name: "Codex", shortCode: "", entries: sorted)
         let rawText = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return QuotaSnapshot(fetchedAt: fetchedAt, groups: [group], rawOutput: rawText)
     }
