@@ -1,9 +1,20 @@
 import AgyUsageCore
+import AppKit
 import Foundation
 
 enum SettingsTab: String, CaseIterable {
     case general
     case menuBar
+}
+
+struct UsageErrorPresentation: Equatable {
+    let provider: UsageProvider
+    let kind: UsageFailureKind
+    let title: String
+    let summary: String
+    let suggestedCommand: String?
+    let technicalDetail: String?
+    let isWarningTone: Bool
 }
 
 enum StatusNoticeKind: Equatable {
@@ -142,14 +153,101 @@ final class UsageStore: ObservableObject {
     }
 
     var errorMessage: String? {
-        guard let err = fetchErrors[selectedProvider] else { return nil }
-        if let runnerError = err as? AgyRunnerError {
-            return runnerError.localizedMessage(for: language)
+        errorPresentation?.summary
+    }
+
+    var errorPresentation: UsageErrorPresentation? {
+        let provider = selectedProvider
+        guard let err = fetchErrors[provider] else { return nil }
+
+        let kind: UsageFailureKind
+        var timeoutSeconds: Int?
+        var exitCode: Int32?
+        var detail: String?
+
+        if let agyError = err as? AgyRunnerError {
+            kind = agyError.failureKind
+            switch agyError {
+            case .timedOut(let seconds):
+                timeoutSeconds = seconds
+            case .nonZeroExit(let code, _):
+                exitCode = code
+            case .binaryNotFound:
+                detail = [
+                    "~/.local/bin/agy",
+                    "~/.gemini/antigravity-cli/bin/agy",
+                    "/opt/homebrew/bin/agy",
+                    "/usr/local/bin/agy",
+                ].joined(separator: "\n")
+            default:
+                detail = agyError.technicalDetail
+            }
+        } else if let codexError = err as? CodexRunnerError {
+            kind = codexError.failureKind
+            switch codexError {
+            case .timedOut(let seconds):
+                timeoutSeconds = seconds
+            case .nonZeroExit(let code, _):
+                exitCode = code
+            case .binaryNotFound:
+                detail = [
+                    "~/.local/bin/codex",
+                    "/opt/homebrew/bin/codex",
+                    "/usr/local/bin/codex",
+                    "~/.npm-global/bin/codex",
+                    "~/.bun/bin/codex",
+                    "~/.volta/bin/codex",
+                ].joined(separator: "\n")
+            default:
+                detail = codexError.technicalDetail
+            }
+        } else {
+            kind = .commandFailed
+            let localized = err.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+            detail = localized.isEmpty ? nil : localized
         }
-        if let codexError = err as? CodexRunnerError {
-            return codexError.localizedMessage(for: language)
+
+        let suggestedCommand: String? = if kind == .authenticationRequired {
+            provider == .antigravity ? "agy" : "codex login"
+        } else {
+            nil
         }
-        return err.localizedDescription
+
+        return UsageErrorPresentation(
+            provider: provider,
+            kind: kind,
+            title: strings.errorTitle(for: kind, provider: provider),
+            summary: strings.errorSummary(
+                for: kind,
+                provider: provider,
+                timeoutSeconds: timeoutSeconds,
+                exitCode: exitCode
+            ),
+            suggestedCommand: suggestedCommand,
+            technicalDetail: detail,
+            isWarningTone: kind == .authenticationRequired || kind == .timedOut
+        )
+    }
+
+    func dismissError() {
+        fetchErrors[selectedProvider] = nil
+    }
+
+    func copyToPasteboard(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    func openTerminalApp() {
+        let terminalURL = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+        let targetURL = FileManager.default.fileExists(atPath: terminalURL.path)
+            ? terminalURL
+            : NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal")
+        guard let targetURL else { return }
+
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: targetURL, configuration: config)
     }
 
     var hotKeyError: String? {

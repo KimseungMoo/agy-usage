@@ -458,4 +458,89 @@ struct UsageCoreTests {
         #expect(legacyDecoded.codex.showWeekly == false)
         #expect(legacyDecoded.highlightWarningEnabled == true)
     }
+
+    @Test("Classifies authentication errors without false positives on generic messages")
+    func classifiesAuthenticationErrors() {
+        #expect(UsageFailureClassifier.isAuthenticationError("codex account authentication required to read rate limits"))
+        #expect(UsageFailureClassifier.isAuthenticationError("Not logged in. Please run `codex login`."))
+        #expect(UsageFailureClassifier.isAuthenticationError("HTTP 401 Unauthorized"))
+        #expect(UsageFailureClassifier.isAuthenticationError("OAuth session expired; please sign in again"))
+        #expect(UsageFailureClassifier.isAuthenticationError("로그인이 필요합니다"))
+        #expect(UsageFailureClassifier.isAuthenticationError("인증이 필요합니다. 다시 로그인해 주세요."))
+
+        // Should NOT match generic words like bare auth / login / token
+        #expect(!UsageFailureClassifier.isAuthenticationError("Unexpected token at line 3 in JSON"))
+        #expect(!UsageFailureClassifier.isAuthenticationError("Max output tokens exceeded"))
+        #expect(!UsageFailureClassifier.isAuthenticationError("Connection reset by peer during auth handshake"))
+        #expect(!UsageFailureClassifier.isAuthenticationError("Failed to parse login configuration file"))
+        #expect(!UsageFailureClassifier.isAuthenticationError(""))
+    }
+
+    @Test("Parses Codex JSON-RPC authentication error into authenticationRequired")
+    func parsesCodexAuthError() {
+        let json = #"{"error":{"code":-32600,"message":"codex account authentication required to read rate limits"},"id":2}"#
+        let data = Data(json.utf8)
+
+        #expect(throws: CodexRunnerError.authenticationRequired(detail: "codex account authentication required to read rate limits")) {
+            _ = try CodexRunner.parseRateLimitsResponse(data)
+        }
+
+        let genericJson = #"{"error":{"code":-32603,"message":"internal timeout"},"id":2}"#
+        #expect(throws: CodexRunnerError.invalidResponse("internal timeout")) {
+            _ = try CodexRunner.parseRateLimitsResponse(Data(genericJson.utf8))
+        }
+    }
+
+    @Test("Classifies mock agy exit codes and outputs into failure kinds")
+    func mockAgyFailureClassification() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AgyFailureTest-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        func makeScript(named name: String, body: String) throws -> URL {
+            let url = tempDir.appendingPathComponent(name)
+            try body.write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            return url
+        }
+
+        // 1. Exit 0 with login message -> authenticationRequired
+        let exit0Auth = try makeScript(named: "agy-exit0-auth", body: """
+        #!/bin/sh
+        echo "Not logged in. Please sign in by running agy."
+        """)
+        await #expect(throws: AgyRunnerError.authenticationRequired(detail: "Not logged in. Please sign in by running agy.")) {
+            _ = try await AgyRunner(executableOverride: exit0Auth).fetchUsage(timeout: 5)
+        }
+
+        // 2. Exit 0 with non-quota unrecognized output -> unrecognizedOutput
+        let exit0Unknown = try makeScript(named: "agy-exit0-unknown", body: """
+        #!/bin/sh
+        echo "Unexpected server banner without quota table"
+        """)
+        await #expect(throws: AgyRunnerError.unrecognizedOutput(output: "Unexpected server banner without quota table")) {
+            _ = try await AgyRunner(executableOverride: exit0Unknown).fetchUsage(timeout: 5)
+        }
+
+        // 3. Non-zero exit with auth error -> authenticationRequired
+        let exit1Auth = try makeScript(named: "agy-exit1-auth", body: """
+        #!/bin/sh
+        echo "Error: Authentication required (token expired)" >&2
+        exit 1
+        """)
+        await #expect(throws: AgyRunnerError.authenticationRequired(detail: "Error: Authentication required (token expired)")) {
+            _ = try await AgyRunner(executableOverride: exit1Auth).fetchUsage(timeout: 5)
+        }
+
+        // 4. Non-zero exit with generic error -> nonZeroExit
+        let exit1Generic = try makeScript(named: "agy-exit1-generic", body: """
+        #!/bin/sh
+        echo "Temporary gateway failure" >&2
+        exit 2
+        """)
+        await #expect(throws: AgyRunnerError.nonZeroExit(code: 2, stderr: "Temporary gateway failure")) {
+            _ = try await AgyRunner(executableOverride: exit1Generic).fetchUsage(timeout: 5)
+        }
+    }
 }

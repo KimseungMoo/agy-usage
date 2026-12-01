@@ -3,9 +3,39 @@ import Foundation
 public enum AgyRunnerError: LocalizedError, Sendable, Equatable {
     case binaryNotFound
     case timedOut(seconds: Int)
+    case authenticationRequired(detail: String)
+    case unrecognizedOutput(output: String)
     case nonZeroExit(code: Int32, stderr: String)
     case emptyOutput
     case launchFailed(String)
+
+    public var failureKind: UsageFailureKind {
+        switch self {
+        case .authenticationRequired:
+            return .authenticationRequired
+        case .binaryNotFound:
+            return .cliNotFound
+        case .timedOut:
+            return .timedOut
+        case .unrecognizedOutput:
+            return .unrecognizedOutput
+        case .nonZeroExit, .emptyOutput, .launchFailed:
+            return .commandFailed
+        }
+    }
+
+    public var technicalDetail: String? {
+        switch self {
+        case .authenticationRequired(let detail), .unrecognizedOutput(let detail):
+            return detail.isEmpty ? nil : detail
+        case .nonZeroExit(let code, let stderr):
+            return stderr.isEmpty ? "exit code \(code)" : stderr
+        case .launchFailed(let message):
+            return message.isEmpty ? nil : message
+        case .binaryNotFound, .timedOut, .emptyOutput:
+            return nil
+        }
+    }
 
     public var errorDescription: String? {
         localizedMessage(for: .systemDefault())
@@ -19,6 +49,14 @@ public enum AgyRunnerError: LocalizedError, Sendable, Equatable {
                 return "agy CLI를 찾을 수 없습니다 (~/.local/bin/agy 확인 필요)"
             case .timedOut(let seconds):
                 return "agy /usage 응답이 \(seconds)초 내에 완료되지 않았습니다"
+            case .authenticationRequired(let detail):
+                return detail.isEmpty
+                    ? "agy 로그인이 필요합니다 (터미널에서 agy 실행 후 로그인)"
+                    : "agy 로그인이 필요합니다: \(detail)"
+            case .unrecognizedOutput(let output):
+                return output.isEmpty
+                    ? "agy /usage 응답 형식을 해석하지 못했습니다"
+                    : "agy /usage 응답 형식을 해석하지 못했습니다: \(output)"
             case .nonZeroExit(let code, let stderr):
                 let detail = stderr.isEmpty ? "" : ": \(stderr)"
                 return "agy /usage 호출 실패 (종료 코드 \(code)\(detail))"
@@ -33,6 +71,14 @@ public enum AgyRunnerError: LocalizedError, Sendable, Equatable {
                 return "agy CLI not found (check ~/.local/bin/agy)"
             case .timedOut(let seconds):
                 return "agy /usage timed out after \(seconds)s"
+            case .authenticationRequired(let detail):
+                return detail.isEmpty
+                    ? "agy authentication required (run agy in Terminal to sign in)"
+                    : "agy authentication required: \(detail)"
+            case .unrecognizedOutput(let output):
+                return output.isEmpty
+                    ? "Could not parse agy /usage output format"
+                    : "Could not parse agy /usage output format: \(output)"
             case .nonZeroExit(let code, let stderr):
                 let detail = stderr.isEmpty ? "" : ": \(stderr)"
                 return "agy /usage failed (exit code \(code)\(detail))"
@@ -152,9 +198,16 @@ public struct AgyRunner: Sendable {
                         if terminated.terminationStatus != 0 {
                             let cleanedErr = UsageParser.stripANSI(stderrText).trimmingCharacters(in: .whitespacesAndNewlines)
                             let cleanedOut = UsageParser.stripANSI(stdoutText).trimmingCharacters(in: .whitespacesAndNewlines)
+                            let combined = [cleanedErr, cleanedOut].filter { !$0.isEmpty }.joined(separator: "\n")
                             let snippetSource = cleanedErr.isEmpty ? cleanedOut : cleanedErr
-                            let snippet = String(snippetSource.prefix(240))
-                            state.resumeOnce(with: .failure(AgyRunnerError.nonZeroExit(code: terminated.terminationStatus, stderr: snippet)))
+
+                            if UsageFailureClassifier.isAuthenticationError(combined) {
+                                let detail = String(snippetSource.prefix(400))
+                                state.resumeOnce(with: .failure(AgyRunnerError.authenticationRequired(detail: detail)))
+                            } else {
+                                let snippet = String(snippetSource.prefix(240))
+                                state.resumeOnce(with: .failure(AgyRunnerError.nonZeroExit(code: terminated.terminationStatus, stderr: snippet)))
+                            }
                             return
                         }
 
@@ -165,6 +218,15 @@ public struct AgyRunner: Sendable {
                         }
 
                         let snapshot = UsageParser.parse(stdoutText, fetchedAt: Date())
+                        if snapshot.groups.isEmpty {
+                            let detail = String(cleanedOut.prefix(400))
+                            if UsageFailureClassifier.isAuthenticationError(cleanedOut) {
+                                state.resumeOnce(with: .failure(AgyRunnerError.authenticationRequired(detail: detail)))
+                            } else {
+                                state.resumeOnce(with: .failure(AgyRunnerError.unrecognizedOutput(output: detail)))
+                            }
+                            return
+                        }
                         state.resumeOnce(with: .success(snapshot))
                     }
                 }

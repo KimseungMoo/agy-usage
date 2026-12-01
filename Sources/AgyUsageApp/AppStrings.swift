@@ -42,6 +42,38 @@ struct AppStrings: Sendable {
         isKorean ? "다시 시도" : "Try Again"
     }
 
+    var cachedFallbackBadge: String {
+        isKorean ? "이전 캐시 표시 중" : "Showing cached data"
+    }
+
+    var openTerminalButton: String {
+        isKorean ? "터미널 열기" : "Open Terminal"
+    }
+
+    var openTerminalShort: String {
+        isKorean ? "터미널" : "Terminal"
+    }
+
+    var copyCommandButton: String {
+        isKorean ? "복사" : "Copy"
+    }
+
+    var copiedBadge: String {
+        isKorean ? "복사됨" : "Copied"
+    }
+
+    var showDetailsLabel: String {
+        isKorean ? "상세 로그" : "Details"
+    }
+
+    var hideDetailsLabel: String {
+        isKorean ? "접기" : "Hide"
+    }
+
+    var dismissErrorHelp: String {
+        isKorean ? "오류 닫기" : "Dismiss error"
+    }
+
     var shortcutLabel: String {
         isKorean ? "단축키" : "Shortcut"
     }
@@ -254,5 +286,70 @@ struct AppStrings: Sendable {
         isKorean
             ? "최상위 단축키(\(hotKey)) 적용을 위해 손쉬운 사용 권한이 필요합니다"
             : "Grant Accessibility access for top-priority \(hotKey) shortcut"
+    }
+
+    func errorTitle(for kind: UsageFailureKind, provider: UsageProvider) -> String {
+        switch kind {
+        case .authenticationRequired:
+            return isKorean ? "로그인이 필요합니다" : "Sign-in Required"
+        case .cliNotFound:
+            return isKorean ? "\(provider.cliCommandLabel) CLI를 찾을 수 없습니다" : "\(provider.cliCommandLabel) CLI Not Found"
+        case .timedOut:
+            return isKorean ? "응답 시간 초과" : "Request Timed Out"
+        case .unrecognizedOutput:
+            return isKorean ? "사용량 형식을 읽지 못했습니다" : "Unrecognized Output"
+        case .commandFailed:
+            return isKorean ? "사용량 조회 실패" : "Usage Check Failed"
+        }
+    }
+
+    func errorSummary(
+        for kind: UsageFailureKind,
+        provider: UsageProvider,
+        timeoutSeconds: Int?,
+        exitCode: Int32?
+    ) -> String {
+        switch kind {
+        case .authenticationRequired:
+            switch provider {
+            case .antigravity:
+                return isKorean
+                    ? "터미널에서 agy를 실행해 로그인한 뒤 다시 시도하세요."
+                    : "Run agy in Terminal to sign in, then try again."
+            case .codex:
+                return isKorean
+                    ? "터미널에서 codex login으로 로그인한 뒤 다시 시도하세요."
+                    : "Run codex login in Terminal to sign in, then try again."
+            }
+        case .cliNotFound:
+            switch provider {
+            case .antigravity:
+                return isKorean
+                    ? "Antigravity CLI(agy) 설치 여부와 PATH 경로를 확인하세요."
+                    : "Verify agy is installed and available on your PATH."
+            case .codex:
+                return isKorean
+                    ? "Codex CLI(codex) 설치 여부와 PATH 경로를 확인하세요."
+                    : "Verify codex is installed and available on your PATH."
+            }
+        case .timedOut:
+            let seconds = timeoutSeconds ?? 30
+            return isKorean
+                ? "\(seconds)초 내에 응답이 없었습니다. 네트워크 상태나 CLI 로그인 대기 여부를 확인하세요."
+                : "No response within \(seconds)s. Check your connection or CLI sign-in status."
+        case .unrecognizedOutput:
+            return isKorean
+                ? "CLI 응답에서 사용량 정보를 찾지 못했습니다. 상세 로그를 확인하세요."
+                : "Could not parse quota data from CLI output. Inspect details below."
+        case .commandFailed:
+            if let exitCode {
+                return isKorean
+                    ? "\(provider.cliCommandLabel) 실행 중 오류가 발생했습니다 (종료 코드 \(exitCode))."
+                    : "\(provider.cliCommandLabel) exited with an error (code \(exitCode))."
+            }
+            return isKorean
+                ? "\(provider.cliCommandLabel) 사용량을 가져오지 못했습니다. 상세 로그를 확인하세요."
+                : "Failed to read usage from \(provider.cliCommandLabel). Inspect details below."
+        }
     }
 }

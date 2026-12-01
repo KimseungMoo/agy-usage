@@ -421,6 +421,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         stopUiRefreshTimer()
         removeMonitors()
         popoverAnchorWindow?.orderOut(nil)
+        if store?.isRecordingShortcut == true {
+            store?.setRecordingShortcut(false)
+        }
         store?.showSettings = false
         store?.settingsTab = .general
     }

@@ -3,9 +3,34 @@ import Foundation
 public enum CodexRunnerError: LocalizedError, Sendable, Equatable {
     case binaryNotFound
     case timedOut(seconds: Int)
+    case authenticationRequired(detail: String)
     case nonZeroExit(code: Int32, stderr: String)
     case invalidResponse(String)
     case launchFailed(String)
+
+    public var failureKind: UsageFailureKind {
+        switch self {
+        case .authenticationRequired:
+            return .authenticationRequired
+        case .binaryNotFound:
+            return .cliNotFound
+        case .timedOut:
+            return .timedOut
+        case .nonZeroExit, .invalidResponse, .launchFailed:
+            return .commandFailed
+        }
+    }
+
+    public var technicalDetail: String? {
+        switch self {
+        case .authenticationRequired(let detail), .invalidResponse(let detail), .launchFailed(let detail):
+            return detail.isEmpty ? nil : detail
+        case .nonZeroExit(let code, let stderr):
+            return stderr.isEmpty ? "exit code \(code)" : stderr
+        case .binaryNotFound, .timedOut:
+            return nil
+        }
+    }
 
     public var errorDescription: String? {
         localizedMessage(for: .systemDefault())
@@ -19,6 +44,10 @@ public enum CodexRunnerError: LocalizedError, Sendable, Equatable {
                 return "codex CLI를 찾을 수 없습니다 (~/.local/bin/codex 확인 필요)"
             case .timedOut(let seconds):
                 return "codex rateLimits 응답이 \(seconds)초 내에 완료되지 않았습니다"
+            case .authenticationRequired(let detail):
+                return detail.isEmpty
+                    ? "codex 로그인이 필요합니다 (터미널에서 codex login 실행)"
+                    : "codex 로그인이 필요합니다: \(detail)"
             case .nonZeroExit(let code, let stderr):
                 let detail = stderr.isEmpty ? "" : ": \(stderr)"
                 return "codex rateLimits 호출 실패 (종료 코드 \(code)\(detail))"
@@ -33,6 +62,10 @@ public enum CodexRunnerError: LocalizedError, Sendable, Equatable {
                 return "codex CLI not found (check ~/.local/bin/codex)"
             case .timedOut(let seconds):
                 return "codex rateLimits timed out after \(seconds)s"
+            case .authenticationRequired(let detail):
+                return detail.isEmpty
+                    ? "codex authentication required (run codex login in Terminal)"
+                    : "codex authentication required: \(detail)"
             case .nonZeroExit(let code, let stderr):
                 let detail = stderr.isEmpty ? "" : ": \(stderr)"
                 return "codex rateLimits failed (exit code \(code)\(detail))"
@@ -136,6 +169,9 @@ public struct CodexRunner: Sendable {
 
         if let errorObj = root["error"] as? [String: Any] {
             let msg = (errorObj["message"] as? String) ?? "JSON-RPC error"
+            if UsageFailureClassifier.isAuthenticationError(msg) {
+                throw CodexRunnerError.authenticationRequired(detail: msg)
+            }
             throw CodexRunnerError.invalidResponse(msg)
         }
 
@@ -301,9 +337,15 @@ public struct CodexRunner: Sendable {
                             return
                         }
 
-                        let stderrText = String(data: stderrBox.get(), encoding: .utf8)?
-                            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                        let snippet = String(UsageParser.stripANSI(stderrText).prefix(240))
+                        let stderrText = String(data: stderrBox.get(), encoding: .utf8) ?? ""
+                        let cleanedStderr = UsageParser.stripANSI(stderrText).trimmingCharacters(in: .whitespacesAndNewlines)
+                        if UsageFailureClassifier.isAuthenticationError(cleanedStderr) {
+                            let detail = String(cleanedStderr.prefix(400))
+                            state.resumeOnce(with: .failure(CodexRunnerError.authenticationRequired(detail: detail)))
+                            return
+                        }
+
+                        let snippet = String(cleanedStderr.prefix(240))
                         if terminated.terminationStatus != 0 {
                             state.resumeOnce(
                                 with: .failure(CodexRunnerError.nonZeroExit(code: terminated.terminationStatus, stderr: snippet))

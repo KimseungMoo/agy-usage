@@ -6,6 +6,7 @@ struct ShortcutRecorderView: View {
     let currentSpec: HotKeySpec
     let theme: OrcaTheme
     let strings: AppStrings
+    var isActive: Bool = true
     let onRecordingChanged: (Bool) -> Void
     let onSelect: (HotKeySpec) -> Void
     let onReset: () -> Void
@@ -76,6 +77,11 @@ struct ShortcutRecorderView: View {
                 }
                 .buttonStyle(.plain)
                 .help(strings.resetShortcutHelp)
+            }
+        }
+        .onChange(of: isActive) { _, active in
+            if !active {
+                stopRecording()
             }
         }
         .onDisappear {

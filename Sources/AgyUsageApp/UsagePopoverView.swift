@@ -9,8 +9,15 @@ struct UsagePopoverView: View {
         return NSWorkspace.shared.icon(forFile: appPath)
     }()
 
+    private enum CopiedTarget: Equatable {
+        case command
+        case detail
+    }
+
     @ObservedObject var store: UsageStore
     @Environment(\.colorScheme) private var colorScheme
+    @State private var showErrorDetails: Bool = false
+    @State private var copiedTarget: CopiedTarget?
 
     let onQuit: () -> Void
 
@@ -26,20 +33,20 @@ struct UsagePopoverView: View {
         VStack(alignment: .leading, spacing: 11) {
             headerSection
 
-            if !store.showSettings {
-                providerTabBar
-            }
+            providerTabBar
 
             ZStack(alignment: .top) {
                 usageBody
                     .opacity(store.showSettings ? 0 : 1)
                     .allowsHitTesting(!store.showSettings)
+                    .disabled(store.showSettings)
                     .accessibilityHidden(store.showSettings)
 
-                if store.showSettings {
-                    settingsSection
-                        .transition(.opacity)
-                }
+                settingsSection
+                    .opacity(store.showSettings ? 1 : 0)
+                    .allowsHitTesting(store.showSettings)
+                    .disabled(!store.showSettings)
+                    .accessibilityHidden(!store.showSettings)
             }
             .frame(minHeight: 248, alignment: .top)
 
@@ -49,6 +56,14 @@ struct UsagePopoverView: View {
         .frame(width: 320)
         .fixedSize(horizontal: false, vertical: true)
         .background(theme.popoverBackground)
+        .onChange(of: store.selectedProvider) { _, _ in
+            showErrorDetails = false
+            copiedTarget = nil
+        }
+        .onChange(of: store.errorPresentation) { _, _ in
+            showErrorDetails = false
+            copiedTarget = nil
+        }
     }
 
     private var usageBody: some View {
@@ -59,11 +74,11 @@ struct UsagePopoverView: View {
                 accessibilityPermissionBanner
             }
 
-            if let errorMessage = store.errorMessage {
+            if let error = store.errorPresentation {
                 if store.snapshot == nil {
-                    emptyErrorCard(message: errorMessage)
+                    failureCard(error)
                 } else {
-                    noticeBanner(text: errorMessage, tone: .danger)
+                    failureBanner(error)
                 }
             }
 
@@ -146,9 +161,7 @@ struct UsagePopoverView: View {
             .help(strings.refreshHelp(canRefresh: store.canManualRefresh))
 
             Button {
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    store.showSettings.toggle()
-                }
+                store.showSettings.toggle()
             } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 11.5, weight: .medium))
@@ -258,7 +271,7 @@ struct UsagePopoverView: View {
             }
         } else if store.isLoading {
             loadingCard
-        } else if store.errorMessage == nil {
+        } else if store.errorPresentation == nil {
             emptyInitialCard
         }
     }
@@ -413,41 +426,245 @@ struct UsagePopoverView: View {
         )
     }
 
-    private func emptyErrorCard(message: String) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(theme.danger)
-                Text(strings.fetchFailedTitle)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(theme.textPrimary)
+    private func failureIconName(for kind: UsageFailureKind) -> String {
+        switch kind {
+        case .authenticationRequired:
+            return "person.crop.circle.badge.exclamationmark"
+        case .cliNotFound:
+            return "terminal.fill"
+        case .timedOut:
+            return "clock.badge.exclamationmark"
+        case .unrecognizedOutput:
+            return "doc.text.magnifyingglass"
+        case .commandFailed:
+            return "exclamationmark.triangle.fill"
+        }
+    }
+
+    private func failureTint(for error: UsageErrorPresentation) -> Color {
+        error.isWarningTone ? theme.warning : theme.danger
+    }
+
+    private func triggerCopy(_ text: String, target: CopiedTarget) {
+        store.copyToPasteboard(text)
+        copiedTarget = target
+    }
+
+    private func failureCommandStrip(_ command: String, showTerminalShortcut: Bool) -> some View {
+        let isCopied = (copiedTarget == .command)
+        return HStack(spacing: 6) {
+            Text("$ \(command)")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(theme.textPrimary)
+                .textSelection(.enabled)
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            Button {
+                triggerCopy(command, target: .command)
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 9.5, weight: .medium))
+                    Text(isCopied ? strings.copiedBadge : strings.copyCommandButton)
+                        .font(.system(size: 10, weight: .medium))
+                }
+                .foregroundStyle(isCopied ? theme.healthy : theme.textSecondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(theme.cardBackground)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .strokeBorder(theme.border, lineWidth: 1)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            if showTerminalShortcut {
+                Button {
+                    store.openTerminalApp()
+                } label: {
+                    Text(strings.openTerminalShort)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.textPrimary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(theme.cardBackground)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .strokeBorder(theme.border, lineWidth: 1)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(theme.elevatedBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(theme.subtleBorder, lineWidth: 1)
+        )
+    }
+
+    private func failureDetailBox(_ detail: String, maxHeight: CGFloat) -> some View {
+        let isCopied = (copiedTarget == .detail)
+        return VStack(alignment: .trailing, spacing: 4) {
+            ScrollView {
+                Text(detail)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .frame(maxHeight: maxHeight)
+            .padding(8)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(theme.elevatedBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(theme.subtleBorder, lineWidth: 1)
+            )
+
+            Button {
+                triggerCopy(detail, target: .detail)
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 9.5))
+                    Text(isCopied ? strings.copiedBadge : strings.copyCommandButton)
+                        .font(.system(size: 10, weight: .medium))
+                }
+                .foregroundStyle(isCopied ? theme.healthy : theme.textMuted)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func failureCard(_ error: UsageErrorPresentation) -> some View {
+        let tint = failureTint(for: error)
+        let retryDisabled = store.isLoading || !store.canManualRefresh
+
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(tint.opacity(0.14))
+                    Image(systemName: failureIconName(for: error.kind))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
+                .frame(width: 26, height: 26)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(error.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(theme.textPrimary)
+
+                    Text(error.provider.displayName)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(theme.textMuted)
+                }
+
+                Spacer()
             }
 
-            Text(message)
+            Text(error.summary)
                 .font(.system(size: 11))
                 .foregroundStyle(theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Button {
-                store.handleTrigger(.manual)
-            } label: {
-                Text(strings.retryButton)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(theme.textPrimary)
+            if let command = error.suggestedCommand {
+                failureCommandStrip(command, showTerminalShortcut: false)
+            }
+
+            if let detail = error.technicalDetail, !detail.isEmpty {
+                Button {
+                    showErrorDetails.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: showErrorDetails ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text(showErrorDetails ? strings.hideDetailsLabel : strings.showDetailsLabel)
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(theme.textSecondary)
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if showErrorDetails {
+                    failureDetailBox(detail, maxHeight: 88)
+                }
+            }
+
+            HStack(spacing: 7) {
+                if error.kind == .authenticationRequired {
+                    Button {
+                        store.openTerminalApp()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "terminal")
+                                .font(.system(size: 10.5, weight: .medium))
+                            Text(strings.openTerminalButton)
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .foregroundStyle(theme.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(theme.elevatedBackground)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(theme.border, lineWidth: 1)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    store.handleTrigger(.manual)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(strings.retryButton)
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 6.5)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(theme.elevatedBackground)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(theme.border, lineWidth: 1)
+                            .fill(theme.accent)
                     )
                     .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(retryDisabled)
+                .opacity(retryDisabled ? 0.55 : 1)
             }
-            .buttonStyle(.plain)
         }
         .padding(12)
         .background(
@@ -456,7 +673,105 @@ struct UsagePopoverView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(theme.danger.opacity(0.4), lineWidth: 1)
+                .strokeBorder(tint.opacity(0.42), lineWidth: 1)
+        )
+    }
+
+    private func failureBanner(_ error: UsageErrorPresentation) -> some View {
+        let tint = failureTint(for: error)
+        let retryDisabled = store.isLoading || !store.canManualRefresh
+
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Image(systemName: failureIconName(for: error.kind))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(tint)
+
+                Text(error.title)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                if let detail = error.technicalDetail, !detail.isEmpty {
+                    Button {
+                        showErrorDetails.toggle()
+                    } label: {
+                        HStack(spacing: 2.5) {
+                            Text(showErrorDetails ? strings.hideDetailsLabel : strings.showDetailsLabel)
+                                .font(.system(size: 10, weight: .medium))
+                            Image(systemName: showErrorDetails ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 8.5, weight: .semibold))
+                        }
+                        .foregroundStyle(theme.textSecondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    store.handleTrigger(.manual)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(retryDisabled ? theme.textMuted : theme.textSecondary)
+                        .frame(width: 20, height: 20)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(theme.elevatedBackground)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(retryDisabled)
+
+                Button {
+                    store.dismissError()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(theme.textMuted)
+                        .frame(width: 20, height: 20)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(theme.elevatedBackground)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(strings.dismissErrorHelp)
+            }
+
+            VStack(alignment: .leading, spacing: 2.5) {
+                Text(strings.cachedFallbackBadge)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(tint)
+
+                Text(error.summary)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let command = error.suggestedCommand {
+                failureCommandStrip(command, showTerminalShortcut: true)
+            }
+
+            if showErrorDetails, let detail = error.technicalDetail, !detail.isEmpty {
+                failureDetailBox(detail, maxHeight: 72)
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(theme.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(tint.opacity(0.42), lineWidth: 1)
         )
     }
 
@@ -484,10 +799,18 @@ struct UsagePopoverView: View {
         VStack(alignment: .leading, spacing: 10) {
             settingsTabControl
 
-            if store.settingsTab == .general {
+            ZStack(alignment: .top) {
                 generalSettingsBody
-            } else {
+                    .opacity(store.settingsTab == .general ? 1 : 0)
+                    .allowsHitTesting(store.settingsTab == .general)
+                    .disabled(store.settingsTab != .general)
+                    .accessibilityHidden(store.settingsTab != .general)
+
                 menuBarSettingsBody
+                    .opacity(store.settingsTab == .menuBar ? 1 : 0)
+                    .allowsHitTesting(store.settingsTab == .menuBar)
+                    .disabled(store.settingsTab != .menuBar)
+                    .accessibilityHidden(store.settingsTab != .menuBar)
             }
         }
         .padding(11)
@@ -550,6 +873,7 @@ struct UsagePopoverView: View {
                         currentSpec: store.hotKey,
                         theme: theme,
                         strings: strings,
+                        isActive: store.showSettings && store.settingsTab == .general,
                         onRecordingChanged: { store.setRecordingShortcut($0) },
                         onSelect: { store.updateHotKey($0) },
                         onReset: { store.resetHotKeyToDefault() }
@@ -1032,8 +1356,8 @@ struct UsagePopoverView: View {
     }
 
     private var statusDotColor: Color {
-        if store.errorMessage != nil {
-            return theme.danger
+        if let error = store.errorPresentation {
+            return failureTint(for: error)
         }
         if store.isLoading {
             return theme.accent
