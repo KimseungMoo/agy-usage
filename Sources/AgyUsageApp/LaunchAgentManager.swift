@@ -16,7 +16,7 @@ enum LaunchAgentError: LocalizedError {
 }
 
 struct LaunchAgentManager: Sendable {
-    static let label = "com.sunmoo.agy-usage"
+    static let label = "io.github.kimseungmoo.agy-usage"
 
     private var fileManager: FileManager { .default }
 

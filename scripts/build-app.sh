@@ -74,15 +74,19 @@ echo "Signing $APP_BUNDLE..."
 codesign --force --deep --sign - "$APP_BUNDLE"
 codesign --verify --deep --strict "$APP_BUNDLE"
 
-LABEL="com.sunmoo.agy-usage"
+LABEL="io.github.kimseungmoo.agy-usage"
+LEGACY_LABEL="com.sunmoo.agy-usage"
 UID_NUM="$(id -u)"
 LAUNCH_AGENTS_DIR="$HOME/Library/LaunchAgents"
 PLIST_PATH="$LAUNCH_AGENTS_DIR/$LABEL.plist"
+LEGACY_PLIST="$LAUNCH_AGENTS_DIR/$LEGACY_LABEL.plist"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 DEST_APP="/Applications/AgyUsage.app"
 LEGACY_APP="$HOME/Applications/AgyUsage.app"
 
 if [[ "$INSTALL" == true ]]; then
+  launchctl bootout "gui/$UID_NUM/$LEGACY_LABEL" 2>/dev/null || true
+  rm -f "$LEGACY_PLIST"
   launchctl bootout "gui/$UID_NUM/$LABEL" 2>/dev/null || true
   if pgrep -x "AgyUsage" >/dev/null 2>&1; then
     echo "Stopping running AgyUsage instance..."
