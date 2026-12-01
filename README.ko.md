@@ -4,7 +4,7 @@
 
 # AgyUsage
 
-Antigravity CLI(`agy`)의 모델 잔여 사용량을 필요할 때만 깔끔하게 확인하는 경량 macOS 메뉴바 앱입니다.
+필요할 때만 Antigravity CLI(`agy`) 모델 잔여 사용량을 확인하는 macOS 메뉴바 앱입니다.
 
 [English](README.md) | 한국어
 
@@ -17,35 +17,64 @@ Antigravity CLI(`agy`)의 모델 잔여 사용량을 필요할 때만 깔끔하�
 
 ---
 
+AgyUsage는 마지막으로 조회한 5시간 잔여율을 macOS 메뉴바에 표시하고, 팝오버에서 5시간 및 주간 사용량과 로컬 리셋 카운트다운을 보여줍니다. 새로고침을 요청할 때만 로컬 `agy` CLI를 실행합니다.
+
 <p align="center">
   <img src="docs/screenshot-ko.png" width="300" alt="AgyUsage 팝오버 (한국어)" />
   <img src="docs/screenshot-en.png" width="300" alt="AgyUsage 팝오버 (영어)" />
 </p>
 
-## 주요 기능
+## 요구사항 및 설치
 
-- **메뉴바 상시 노출**: 마지막 조회 기준 5시간 잔여율을 메뉴바에 간결하게 표시합니다(예: `G88 C86`). 설정에서 숫자 없이 아이콘만 표시할 수도 있습니다.
-- **최상위 글로벌 단축키 팝오버**: 어디서든 `⌃ ⌥ U`를 누르면 팝오버가 열립니다. 손쉬운 사용 권한이 허용되어 있으면 세션 최상위 `CGEventTap`으로 다른 단축키 앱보다 먼저 키 입력을 처리하며, 권한 허용 전에는 Carbon 글로벌 단축키로 동작합니다.
-- **정책 준수 수동 호출**: 백그라운드 자동 폴링이나 앱 시작 시 자동 호출을 하지 않고, 사용자가 직접 요청할 때만 공식 `agy -p "/usage"` 명령을 실행합니다.
-- **macOS 네이티브 다크/라이트 UI**: 시스템 화면 모드에 맞춰 고정폭 퍼센트, 5시간/주간 진행 바, 리셋 카운트다운을 보여주며, 설정 전환 시 창 크기 변화나 깜빡임 없이 제자리에서 전환됩니다.
-- **한국어/영어 실시간 전환**: 첫 실행 시 macOS 기본 언어를 자동 감지하며, 설정에서 `한국어`와 `English`를 재시작 없이 바로 바꿀 수 있습니다.
-- **재부팅 시 자동 실행**: 사용자 `LaunchAgent`(`~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`)로 로그인 시 자동 실행되며, 팝오버 설정에서도 켜고 끌 수 있습니다.
+### 요구사항
 
-## 정책 준수 및 과다 호출 방지
+- **macOS 14.0 (Sonoma)** 이상
+- **Swift 6 / Xcode** (또는 Swift 6.0을 지원하는 Xcode Command Line Tools)
+- **Antigravity CLI (`agy`)** 설치 및 로그인 완료 (터미널에서 `agy -p "/usage"`가 정상 동작하는 상태)
 
-AgyUsage는 백엔드 과부하나 정책 위반 위험을 막기 위해 비공식 내부 API나 인증 토큰 파일을 건드리지 않고, 공식 `agy -p "/usage" --print-timeout 25s` CLI만 아래 조건에서 호출합니다.
+### 설치
 
-| 트리거 | `agy` 호출 여부 | 동작 방식 |
-| --- | --- | --- |
-| 앱 시작 | 호출 안 함 | 디스크에 저장된 마지막 캐시만 로드 |
-| 메뉴바 아이콘 좌클릭 | 호출 안 함 | 캐시된 데이터로 팝오버를 즉시 열거나 닫음 |
-| 글로벌 단축키 (`⌃ ⌥ U`) | 조건부 호출 | 마지막 조회로부터 60초 이상 지났을 때만 1회 호출, 이내면 캐시 표시 |
-| 새로고침 버튼 / `⌘ R` | 조건부 호출 | 마지막 조회로부터 15초 이상 지났을 때만 1회 호출 |
-| 조회 진행 중 재호출 | 호출 안 함 | 중복 실행을 막고 기존 요청 완료를 대기 |
+```bash
+git clone https://github.com/KimseungMoo/agy-usage.git
+cd agy-usage
+swift test
+bash scripts/build-app.sh --install
+```
 
-팝오버가 열려 있는 동안 동작하는 5초 간격 타이머는 상대 시각 라벨("2분 전 확인")과 쿨다운 표시만 갱신하며 `agy`를 호출하지 않습니다.
+설치 후 `/Applications/AgyUsage.app`을 실행합니다.
 
-## 단축키 및 조작법
+로그인 시 자동 실행되도록 사용자 `LaunchAgent`(`~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`)까지 등록하려면 `--enable-autostart` 옵션을 함께 전달합니다.
+
+```bash
+bash scripts/build-app.sh --install --enable-autostart
+```
+
+> **참고:** `~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist` 파일이 이미 있으면 `bash scripts/build-app.sh --install`만 실행해도 기존 LaunchAgent 설정을 유지하고 다시 활성화합니다.
+
+`scripts/build-app.sh`가 수행하는 작업:
+
+1. 릴리즈 Swift 바이너리를 빌드합니다(`swift build -c release`).
+2. `Resources/Info.plist`와 `Resources/AppIcon.icns`를 묶어 `AgyUsage.app` 번들을 만들고 ad-hoc 서명합니다(`codesign --force --deep --sign -`).
+3. `--install` 지정 시 `/Applications/AgyUsage.app`에 설치하고 LaunchServices 및 Spotlight 메타데이터를 갱신합니다.
+4. `--enable-autostart` 지정 시(또는 `--install` 실행 시 기존 LaunchAgent plist가 있을 때) `~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`를 작성하고 부트스트랩합니다.
+
+기타 실행 옵션:
+
+- 설치 없이 스테이징 번들(`dist/AgyUsage.app`)만 빌드:
+  ```bash
+  bash scripts/build-app.sh
+  ```
+- 설치된 바이너리로 1회 CLI 조회 테스트:
+  ```bash
+  /Applications/AgyUsage.app/Contents/MacOS/AgyUsage --check-once
+  ```
+
+## 사용법 및 단축키
+
+- **메뉴바 요약**: 마지막 캐시 기준 5시간 잔여율을 표시합니다(예: `G88 C86`). 설정에서 아이콘만 표시하도록 바꿀 수 있습니다.
+- **팝오버**: 5시간 및 주간 잔여율 막대, 로컬 리셋 카운트다운, 제자리에서 전환되는 설정 화면을 제공하며 macOS 라이트/다크 모드에 맞춰 표시됩니다.
+- **언어 전환**: 첫 실행 시 macOS 기본 언어를 자동 감지하며, 설정에서 `한국어`와 `English`를 재시작 없이 바꿀 수 있습니다.
+- **로그인 시 자동 실행**: 설정 화면에서 언제든 켜고 끌 수 있습니다.
 
 | 동작 | 입력 |
 | --- | --- |
@@ -56,76 +85,38 @@ AgyUsage는 백엔드 과부하나 정책 위반 위험을 막기 위해 비공�
 | 팝오버 닫기 | `Esc` 또는 바깥 영역 클릭 |
 | 앱 종료 | `⌘ Q` 또는 설정 → 앱 종료 |
 
-## 사전 요구사항
+## 갱신 동작, 권한 및 개인정보
 
-- **macOS 14.0 (Sonoma)** 이상
-- **Swift 6 / Xcode** (또는 Swift 6.0을 지원하는 Xcode Command Line Tools)
-- **Antigravity CLI (`agy`)** 설치 및 로그인 완료 (`agy -p "/usage"`가 터미널에서 정상 동작하는 상태)
+### 수동 갱신 동작
 
-## 설치 및 실행
+AgyUsage는 앱 시작 시 자동 조회나 백그라운드 폴링을 하지 않습니다. 사용자가 직접 요청한 경우에만 로컬 `agy -p "/usage" --print-timeout 25s` 명령을 실행하며, 쿨다운과 중복 실행 방지를 적용합니다.
 
-```bash
-git clone https://github.com/KimseungMoo/agy-usage.git
-cd agy-usage
-swift test
-bash scripts/build-app.sh --install --enable-autostart
-```
+| 트리거 | `agy` 호출 여부 | 동작 방식 |
+| --- | --- | --- |
+| 앱 시작 | 호출 안 함 | 디스크에 저장된 마지막 캐시만 로드 |
+| 메뉴바 아이콘 좌클릭 | 호출 안 함 | 캐시된 데이터로 팝오버를 즉시 열거나 닫음 |
+| 글로벌 단축키 (`⌃ ⌥ U`) | 조건부 호출 | 마지막 조회로부터 60초 이상 지났을 때만 1회 호출, 이내면 캐시 표시 |
+| 새로고침 버튼 / `⌘ R` | 조건부 호출 | 마지막 조회로부터 15초 이상 지났을 때만 1회 호출 |
+| 조회 진행 중 재호출 | 호출 안 함 | 중복 실행을 막고 기존 요청 완료를 대기 |
 
-`scripts/build-app.sh --install --enable-autostart`는 다음 작업을 순서대로 수행합니다.
-1. 릴리즈 바이너리를 빌드합니다(`swift build -c release`).
-2. `Resources/Info.plist`와 `Resources/AppIcon.icns`를 묶어 `AgyUsage.app` 번들을 만들고 ad-hoc 서명합니다.
-3. `/Applications/AgyUsage.app`에 설치하고 LaunchServices 및 Spotlight 색인을 갱신합니다.
-4. `~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`를 등록·실행해 재부팅 시에도 자동 실행되도록 설정합니다.
+팝오버가 열려 있는 동안 동작하는 5초 간격 타이머는 상대 시각과 쿨다운 표시만 갱신하며 `agy`를 호출하지 않습니다.
 
-추가 실행 옵션:
-- 설치 없이 스테이징 번들(`dist/AgyUsage.app`)만 빌드: `bash scripts/build-app.sh`
-- 자동 실행 등록 없이 설치만 진행: `bash scripts/build-app.sh --install`
-- 설치된 바이너리로 1회 CLI 검증:
+### 권한 및 개인정보
+
+- **손쉬운 사용(Accessibility) 권한은 선택 사항입니다**: 권한을 허용하면 세션 최상위 `CGEventTap`으로 다른 글로벌 단축키 앱(예: Raycast)보다 먼저 단축키를 처리합니다. 허용하지 않아도 Carbon 글로벌 단축키 API(`GetEventDispatcherTarget()`)로 동작합니다. 앱은 설정된 단축키 입력만 확인하며 키 입력을 기록, 저장, 전송하지 않습니다.
+- **민감 정보 미보관 및 로컬 저장**: 인증 정보나 토큰을 저장하거나 읽지 않으며, 앱 자체의 외부 네트워크 통신이나 텔레메트리가 없습니다. 모든 사용량 조회는 로컬 `agy` CLI에 위임합니다. 마지막으로 파싱한 스냅샷만 `~/Library/Application Support/AgyUsage/last-usage.json`에 저장하고, 앱 설정은 `UserDefaults`(`io.github.kimseungmoo.agy-usage`)에 보관합니다.
+
+## 트러블슈팅
+
+- **`swift test` 또는 `swift build` 시 `xcodebuild` / `SDKROOT` 오류가 나는 경우**:
+  Xcode가 설치되어 있는데 Command Line Tools의 SDK 경로가 비어 있다면 `SDKROOT`를 직접 지정해 실행하세요.
   ```bash
-  /Applications/AgyUsage.app/Contents/MacOS/AgyUsage --check-once
+  export SDKROOT="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
   ```
-
-## 권한 및 개인정보 보호
-
-- **손쉬운 사용(Accessibility) 권한**: 선택 사항입니다. 다른 글로벌 단축키 앱(예: Raycast)보다 먼저 `⌃ ⌥ U`를 가로채는 `CGEventTap` 최상위 모드를 쓰려면 **시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용**에서 `AgyUsage`를 허용해 주세요. 허용하지 않아도 Carbon 단축키(`GetEventDispatcherTarget()`) 모드로 동작하며, 앱은 등록된 단축키 외 어떤 키 입력도 기록하거나 외부로 전송하지 않습니다.
-- **로컬 저장소**: 마지막 조회 스냅샷만 `~/Library/Application Support/AgyUsage/last-usage.json`에 저장되며, 앱 자체가 외부 네트워크 통신이나 텔레메트리를 수행하지 않습니다.
-
-## 프로젝트 구조
-
-```text
-agy-usage/
-├── Package.swift
-├── docs/
-│   ├── screenshot-en.png
-│   └── screenshot-ko.png
-├── Resources/
-│   ├── AppIcon.icns
-│   ├── AppIcon.png
-│   └── Info.plist
-├── Sources/
-│   ├── AgyUsageCore/
-│   │   ├── AgyRunner.swift       # `agy -p "/usage"` 경로 탐색 및 실행
-│   │   ├── AppLanguage.swift     # 한국어/영어 설정 및 시스템 언어 기본값
-│   │   ├── QuotaModels.swift     # 그룹, 윈도우, 메뉴바 요약 모델
-│   │   ├── UsageParser.swift     # ANSI·스피너 정리 및 TTY/탭 ISO 파서
-│   │   └── UsagePolicy.swift     # 쿨다운 정책 및 원자적 JSON 캐시
-│   └── AgyUsageApp/
-│       ├── AppDelegate.swift     # 메뉴바 아이템, 팝오버 수명주기, 키 모니터
-│       ├── AppStrings.swift      # 한국어/영어 UI 문구 테이블
-│       ├── HotKeyManager.swift   # 세션 최상위 CGEventTap 및 Carbon fallback
-│       ├── LaunchAgentManager.swift
-│       ├── OrcaTheme.swift       # 다크/라이트 적응형 색상 팔레트
-│       ├── ShortcutRecorderView.swift
-│       ├── UsagePopoverView.swift
-│       ├── UsageStore.swift
-│       └── main.swift            # GUI 진입점 및 `--check-once` 모드
-├── Tests/
-│   └── AgyUsageCoreTests/
-│       └── UsageCoreTests.swift
-└── scripts/
-    ├── build-app.sh
-    └── generate-icon.swift
-```
+- **`agy CLI를 찾을 수 없습니다` (`binaryNotFound`) 오류가 표시되는 경우**:
+  `AgyRunner`는 `~/.local/bin/agy`, `~/.gemini/antigravity-cli/bin/agy`, `/opt/homebrew/bin/agy`, `/usr/local/bin/agy`, `PATH` 순으로 탐색합니다. 터미널에서 `which agy`가 실행 파일을 가리키는지 확인하세요.
+- **재빌드 후 단축키 우선순위가 풀린 경우**:
+  `build-app.sh`가 ad-hoc 서명(`--sign -`)을 사용하므로 바이너리가 바뀌면 macOS가 손쉬운 사용 신뢰 상태를 초기화할 수 있습니다. **시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용**에서 `AgyUsage`를 한 번 껐다 켜면 앱을 재시작하지 않아도 2초 내에 `CGEventTap` 모드로 복귀합니다.
 
 ## 제거 방법
 
@@ -136,18 +127,6 @@ rm -rf /Applications/AgyUsage.app
 rm -rf ~/Library/Application\ Support/AgyUsage
 defaults delete io.github.kimseungmoo.agy-usage 2>/dev/null || true
 ```
-
-## 트러블슈팅
-
-- **`swift test` 또는 `swift build` 시 `SDK` 경로 오류가 나는 경우**:
-  Command Line Tools의 `SDK` 경로가 비어 있고 Xcode가 설치되어 있다면 `SDKROOT`를 명시해 실행하세요.
-  ```bash
-  export SDKROOT="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
-  ```
-- **`agy CLI를 찾을 수 없습니다` 오류가 표시되는 경우**:
-  `AgyRunner`는 `~/.local/bin/agy`, `~/.gemini/antigravity-cli/bin/agy`, `/opt/homebrew/bin/agy`, `/usr/local/bin/agy`, `PATH` 순으로 탐색합니다. 터미널에서 `which agy`가 실행 파일을 가리키는지 확인하세요.
-- **재빌드 후 최상위 단축키 우선순위가 풀린 경우**:
-  ad-hoc 서명 앱은 바이너리가 바뀌면 macOS가 새 앱으로 인식할 수 있습니다. **시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용**에서 `AgyUsage`를 한 번 껐다 켜면 앱 재시작 없이 2초 내에 최상위 모드로 복귀합니다.
 
 ## 라이선스 및 고지
 
