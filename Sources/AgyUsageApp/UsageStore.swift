@@ -1,16 +1,33 @@
 import AgyUsageCore
 import Foundation
 
+enum StatusNoticeKind: Equatable {
+    case alreadyInFlight
+    case cooldownCache(seconds: Int)
+    case launchAtLoginEnabled
+    case launchAtLoginDisabled
+    case launchAtLoginFailed(String)
+    case launchAtLoginExecutableMissing(String)
+    case launchAtLoginLaunchctlFailed(code: Int32, stderr: String)
+    case cacheSaveFailed(String)
+}
+
 @MainActor
 final class UsageStore: ObservableObject {
     private static let showSummaryDefaultsKey = "AgyUsage.ShowSummaryInMenuBar"
+    private static let languageDefaultsKey = "AgyUsage.AppLanguage"
 
     @Published private(set) var snapshot: QuotaSnapshot?
     @Published private(set) var isLoading: Bool = false
-    @Published private(set) var errorMessage: String?
-    @Published private(set) var statusNotice: String?
+    @Published private var lastFetchError: Error?
+    @Published private var statusNoticeKind: StatusNoticeKind?
     @Published private(set) var hotKey: HotKeySpec
     @Published private(set) var hotKeyMode: HotKeyMode = .unavailable
+    @Published var language: AppLanguage {
+        didSet {
+            UserDefaults.standard.set(language.rawValue, forKey: Self.languageDefaultsKey)
+        }
+    }
     @Published var showSummaryInMenuBar: Bool {
         didSet {
             UserDefaults.standard.set(showSummaryInMenuBar, forKey: Self.showSummaryDefaultsKey)
@@ -19,7 +36,7 @@ final class UsageStore: ObservableObject {
     @Published var launchAtLogin: Bool
     @Published var showSettings: Bool = false
     @Published var isRecordingShortcut: Bool = false
-    @Published private(set) var hotKeyError: String?
+    @Published private var hotKeyRegistrationError: HotKeyRegistrationError?
     @Published private(set) var now: Date = Date()
 
     private let policy = UsagePolicy(shortcutCooldown: 60, manualCooldown: 15)
@@ -40,6 +57,14 @@ final class UsageStore: ObservableObject {
         self.hotKey = hotKeyManager.currentSpec
         self.hotKeyMode = hotKeyManager.mode
 
+        if let rawLang = UserDefaults.standard.string(forKey: Self.languageDefaultsKey),
+           let savedLang = AppLanguage(rawValue: rawLang)
+        {
+            self.language = savedLang
+        } else {
+            self.language = AppLanguage.systemDefault()
+        }
+
         if UserDefaults.standard.object(forKey: Self.showSummaryDefaultsKey) == nil {
             self.showSummaryInMenuBar = true
         } else {
@@ -52,6 +77,50 @@ final class UsageStore: ObservableObject {
 
         hotKeyManager.onModeChanged = { [weak self] mode in
             self?.hotKeyMode = mode
+        }
+    }
+
+    var strings: AppStrings {
+        AppStrings(language: language)
+    }
+
+    var errorMessage: String? {
+        guard let lastFetchError else { return nil }
+        if let runnerError = lastFetchError as? AgyRunnerError {
+            return runnerError.localizedMessage(for: language)
+        }
+        return lastFetchError.localizedDescription
+    }
+
+    var hotKeyError: String? {
+        guard let hotKeyRegistrationError else { return nil }
+        return strings.hotKeyRegistrationFailed(
+            spec: hotKeyRegistrationError.spec,
+            status: hotKeyRegistrationError.status
+        )
+    }
+
+    var statusNotice: String? {
+        guard let statusNoticeKind else { return nil }
+        switch statusNoticeKind {
+        case .alreadyInFlight:
+            return strings.alreadyInFlightNotice
+        case .cooldownCache(let seconds):
+            return strings.cooldownCacheNotice(seconds: seconds)
+        case .launchAtLoginEnabled:
+            return strings.launchAtLoginEnabledNotice
+        case .launchAtLoginDisabled:
+            return strings.launchAtLoginDisabledNotice
+        case .launchAtLoginFailed(let detail):
+            return strings.launchAtLoginFailedNotice(detail: detail)
+        case .launchAtLoginExecutableMissing(let path):
+            let msg = LaunchAgentError.executableMissing(path).localizedMessage(for: language)
+            return strings.launchAtLoginFailedNotice(detail: msg)
+        case .launchAtLoginLaunchctlFailed(let code, let stderr):
+            let msg = LaunchAgentError.launchctlFailed(code: code, stderr: stderr).localizedMessage(for: language)
+            return strings.launchAtLoginFailedNotice(detail: msg)
+        case .cacheSaveFailed(let detail):
+            return strings.cacheSaveFailedNotice(detail: detail)
         }
     }
 
@@ -74,7 +143,7 @@ final class UsageStore: ObservableObject {
             if let summary = snapshot?.menuBarSummary, !summary.isEmpty {
                 return "\(summary) …"
             }
-            return "조회중"
+            return strings.loadingShort
         }
         if let summary = snapshot?.menuBarSummary, !summary.isEmpty {
             return summary
@@ -84,18 +153,18 @@ final class UsageStore: ObservableObject {
 
     var menuBarTooltip: String {
         if let snapshot {
-            let age = UsageParser.formatRelativeAge(since: snapshot.fetchedAt, now: now)
-            return "Antigravity Usage · \(age) (\(hotKey.displayString))"
+            let age = UsageParser.formatRelativeAge(since: snapshot.fetchedAt, now: now, language: language)
+            return strings.menuBarTooltip(age: age, hotKey: hotKey.displayString)
         }
-        return "Antigravity Usage · 단축키 \(hotKey.displayString)"
+        return strings.menuBarTooltipEmpty(hotKey: hotKey.displayString)
     }
 
     func tickNow() {
         now = Date()
         if let snapshot, !isLoading {
             let age = now.timeIntervalSince(snapshot.fetchedAt)
-            if age >= policy.shortcutCooldown, statusNotice?.contains("캐시") == true {
-                statusNotice = nil
+            if age >= policy.shortcutCooldown, case .cooldownCache = statusNoticeKind {
+                statusNoticeKind = nil
             }
         }
     }
@@ -111,14 +180,16 @@ final class UsageStore: ObservableObject {
 
         switch decision {
         case .cacheOnly:
-            if let snapshot, now.timeIntervalSince(snapshot.fetchedAt) >= policy.shortcutCooldown {
-                statusNotice = nil
+            if let snapshot, now.timeIntervalSince(snapshot.fetchedAt) >= policy.shortcutCooldown,
+               case .cooldownCache = statusNoticeKind
+            {
+                statusNoticeKind = nil
             }
         case .alreadyInFlight:
-            statusNotice = "이미 사용량을 조회 중입니다"
+            statusNoticeKind = .alreadyInFlight
         case .useCache(let remainingCooldown):
             let seconds = max(1, Int(ceil(remainingCooldown)))
-            statusNotice = "방금 조회한 캐시 표시 중 (\(seconds)초 후 갱신)"
+            statusNoticeKind = .cooldownCache(seconds: seconds)
         case .fetch:
             startFetch()
         }
@@ -126,7 +197,7 @@ final class UsageStore: ObservableObject {
 
     func updateHotKey(_ spec: HotKeySpec) {
         hotKey = spec
-        hotKeyError = hotKeyManager.register(spec: spec)
+        hotKeyRegistrationError = hotKeyManager.register(spec: spec)
     }
 
     func resetHotKeyToDefault() {
@@ -138,12 +209,12 @@ final class UsageStore: ObservableObject {
         if recording {
             hotKeyManager.pause()
         } else {
-            hotKeyError = hotKeyManager.resume()
+            hotKeyRegistrationError = hotKeyManager.resume()
         }
     }
 
     func applyInitialHotKeyRegistration() {
-        hotKeyError = hotKeyManager.register(spec: hotKey)
+        hotKeyRegistrationError = hotKeyManager.register(spec: hotKey)
         hotKeyMode = hotKeyManager.mode
     }
 
@@ -157,10 +228,18 @@ final class UsageStore: ObservableObject {
         do {
             try launchAgentManager.setEnabled(enabled)
             launchAtLogin = launchAgentManager.isEnabled()
-            statusNotice = enabled ? "로그인 시 자동 실행을 켰습니다" : "로그인 시 자동 실행을 껐습니다"
+            statusNoticeKind = enabled ? .launchAtLoginEnabled : .launchAtLoginDisabled
+        } catch let error as LaunchAgentError {
+            launchAtLogin = launchAgentManager.isEnabled()
+            switch error {
+            case .executableMissing(let path):
+                statusNoticeKind = .launchAtLoginExecutableMissing(path)
+            case .launchctlFailed(let code, let stderr):
+                statusNoticeKind = .launchAtLoginLaunchctlFailed(code: code, stderr: stderr)
+            }
         } catch {
             launchAtLogin = launchAgentManager.isEnabled()
-            statusNotice = "자동 실행 설정 실패: \(error.localizedDescription)"
+            statusNoticeKind = .launchAtLoginFailed(error.localizedDescription)
         }
     }
 
@@ -168,8 +247,8 @@ final class UsageStore: ObservableObject {
         guard activeTask == nil else { return }
 
         isLoading = true
-        errorMessage = nil
-        statusNotice = nil
+        lastFetchError = nil
+        statusNoticeKind = nil
 
         activeTask = Task { [runner, cacheStore] in
             defer {
@@ -181,15 +260,15 @@ final class UsageStore: ObservableObject {
             do {
                 let fresh = try await runner.fetchUsage(timeout: 30)
                 self.snapshot = fresh
-                self.errorMessage = nil
-                self.statusNotice = nil
+                self.lastFetchError = nil
+                self.statusNoticeKind = nil
                 do {
                     try cacheStore.save(fresh)
                 } catch {
-                    self.statusNotice = "캐시 저장 실패: \(error.localizedDescription)"
+                    self.statusNoticeKind = .cacheSaveFailed(error.localizedDescription)
                 }
             } catch {
-                self.errorMessage = error.localizedDescription
+                self.lastFetchError = error
             }
         }
     }

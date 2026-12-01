@@ -13,11 +13,14 @@ public enum QuotaWindowType: String, Codable, Sendable, Equatable {
         }
     }
 
-    public func shortLabel(rawLabel: String) -> String {
+    public func shortLabel(rawLabel: String, language: AppLanguage = .korean) -> String {
         switch self {
-        case .fiveHour: return "5시간"
-        case .weekly: return "주간"
-        case .other: return rawLabel
+        case .fiveHour:
+            return language == .korean ? "5시간" : "5-Hour"
+        case .weekly:
+            return language == .korean ? "주간" : "Weekly"
+        case .other:
+            return rawLabel
         }
     }
 }

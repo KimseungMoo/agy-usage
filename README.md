@@ -23,6 +23,7 @@ English | [한국어](README.ko.md)
 - **Top-Priority Global Shortcut Popover**: Press `⌃ ⌥ U` from anywhere to toggle the popover. When Accessibility permission is granted, a session-head `CGEventTap` intercepts the shortcut before global launchers; without Accessibility permission, it falls back cleanly to a Carbon global hotkey.
 - **Policy-Safe On-Demand Checks**: Never polls in the background and never calls `agy` on app launch. Runs only the official `agy -p "/usage"` CLI when explicitly requested, with built-in cooldown guards.
 - **Native Adaptive Dark/Light UI**: Clean SwiftUI + AppKit popover matching macOS Light and Dark appearances with tabular numbers, 5-hour and weekly progress bars, local reset countdowns, and a flicker-free in-place settings view.
+- **Korean / English Switch**: Auto-detects your macOS preferred language on first launch and lets you switch live between `한국어` and `English` inside Settings.
 - **Launch at Login**: Registers a per-user `LaunchAgent` (`~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`) so the app starts automatically after reboot and can be toggled from Settings.
 
 ## Policy Compliance & Rate-Limit Protection
@@ -96,11 +97,13 @@ agy-usage/
 ├── Sources/
 │   ├── AgyUsageCore/
 │   │   ├── AgyRunner.swift       # Locates and executes `agy -p "/usage"`
+│   │   ├── AppLanguage.swift     # Korean/English preference & locale default
 │   │   ├── QuotaModels.swift     # Quota group, window, and summary models
 │   │   ├── UsageParser.swift     # ANSI/spinner cleaner, TTY & tab-ISO parser
 │   │   └── UsagePolicy.swift     # Cooldown rules & atomic JSON cache store
 │   └── AgyUsageApp/
 │       ├── AppDelegate.swift     # Status bar item, popover lifecycle, key monitors
+│       ├── AppStrings.swift      # Localized Korean/English UI strings
 │       ├── HotKeyManager.swift   # Session-head CGEventTap + Carbon fallback
 │       ├── LaunchAgentManager.swift
 │       ├── OrcaTheme.swift       # Adaptive Light/Dark palette

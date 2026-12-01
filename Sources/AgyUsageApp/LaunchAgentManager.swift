@@ -1,3 +1,4 @@
+import AgyUsageCore
 import Foundation
 
 enum LaunchAgentError: LocalizedError {
@@ -5,12 +6,27 @@ enum LaunchAgentError: LocalizedError {
     case launchctlFailed(code: Int32, stderr: String)
 
     var errorDescription: String? {
-        switch self {
-        case .executableMissing(let path):
-            return "앱 실행 파일을 찾을 수 없습니다 (\(path))"
-        case .launchctlFailed(let code, let stderr):
-            let detail = stderr.isEmpty ? "" : " (\(stderr))"
-            return "launchctl 실행 실패 (코드 \(code))\(detail)"
+        localizedMessage(for: .systemDefault())
+    }
+
+    func localizedMessage(for language: AppLanguage) -> String {
+        switch language {
+        case .korean:
+            switch self {
+            case .executableMissing(let path):
+                return "앱 실행 파일을 찾을 수 없습니다 (\(path))"
+            case .launchctlFailed(let code, let stderr):
+                let detail = stderr.isEmpty ? "" : " (\(stderr))"
+                return "launchctl 실행 실패 (코드 \(code))\(detail)"
+            }
+        case .english:
+            switch self {
+            case .executableMissing(let path):
+                return "App executable not found (\(path))"
+            case .launchctlFailed(let code, let stderr):
+                let detail = stderr.isEmpty ? "" : " (\(stderr))"
+                return "launchctl failed (code \(code))\(detail)"
+            }
         }
     }
 }

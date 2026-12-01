@@ -15,6 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var localKeyMonitor: Any?
     private var uiRefreshTimer: Timer?
     private var contextMenu: NSMenu?
+    private var openMenuItem: NSMenuItem?
+    private var refreshMenuItem: NSMenuItem?
+    private var quitMenuItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let bundleID = Bundle.main.bundleIdentifier {
@@ -42,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         setupStatusItem(store: usageStore)
         setupPopover(store: usageStore)
-        setupContextMenu()
+        setupContextMenu(store: usageStore)
         bindStoreUpdates(store: usageStore)
     }
 
@@ -107,22 +110,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         self.popover = popover
     }
 
-    private func setupContextMenu() {
+    private func setupContextMenu(store: UsageStore) {
         let menu = NSMenu()
-        let openItem = NSMenuItem(title: "팝오버 열기", action: #selector(menuOpenPopover), keyEquivalent: "")
+        let openItem = NSMenuItem(title: store.strings.contextMenuOpen, action: #selector(menuOpenPopover), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
 
-        let refreshItem = NSMenuItem(title: "새로고침", action: #selector(menuRefreshNow), keyEquivalent: "r")
+        let refreshItem = NSMenuItem(title: store.strings.contextMenuRefresh, action: #selector(menuRefreshNow), keyEquivalent: "r")
         refreshItem.target = self
         menu.addItem(refreshItem)
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "종료", action: #selector(menuQuit), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: store.strings.contextMenuQuit, action: #selector(menuQuit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
+        self.openMenuItem = openItem
+        self.refreshMenuItem = refreshItem
+        self.quitMenuItem = quitItem
         self.contextMenu = menu
     }
 
@@ -133,9 +139,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 Task { @MainActor in
                     guard let self, let store else { return }
                     self.updateStatusButton(store: store)
+                    self.updateMenuTitles(store: store)
                 }
             }
             .store(in: &cancellables)
+    }
+
+    private func updateMenuTitles(store: UsageStore) {
+        let strings = store.strings
+        if openMenuItem?.title != strings.contextMenuOpen {
+            openMenuItem?.title = strings.contextMenuOpen
+        }
+        if refreshMenuItem?.title != strings.contextMenuRefresh {
+            refreshMenuItem?.title = strings.contextMenuRefresh
+        }
+        if quitMenuItem?.title != strings.contextMenuQuit {
+            quitMenuItem?.title = strings.contextMenuQuit
+        }
     }
 
     private func updateStatusButton(store: UsageStore) {

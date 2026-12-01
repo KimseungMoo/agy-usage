@@ -23,6 +23,7 @@ Antigravity CLI(`agy`)의 모델 잔여 사용량을 필요할 때만 깔끔하�
 - **최상위 글로벌 단축키 팝오버**: 어디서든 `⌃ ⌥ U`를 누르면 팝오버가 열립니다. 손쉬운 사용 권한이 허용되어 있으면 세션 최상위 `CGEventTap`으로 다른 단축키 앱보다 먼저 키 입력을 처리하며, 권한 허용 전에는 Carbon 글로벌 단축키로 동작합니다.
 - **정책 준수 수동 호출**: 백그라운드 자동 폴링이나 앱 시작 시 자동 호출을 하지 않고, 사용자가 직접 요청할 때만 공식 `agy -p "/usage"` 명령을 실행합니다.
 - **macOS 네이티브 다크/라이트 UI**: 시스템 화면 모드에 맞춰 고정폭 퍼센트, 5시간/주간 진행 바, 리셋 카운트다운을 보여주며, 설정 전환 시 창 크기 변화나 깜빡임 없이 제자리에서 전환됩니다.
+- **한국어/영어 실시간 전환**: 첫 실행 시 macOS 기본 언어를 자동 감지하며, 설정에서 `한국어`와 `English`를 재시작 없이 바로 바꿀 수 있습니다.
 - **재부팅 시 자동 실행**: 사용자 `LaunchAgent`(`~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`)로 로그인 시 자동 실행되며, 팝오버 설정에서도 켜고 끌 수 있습니다.
 
 ## 정책 준수 및 과다 호출 방지
@@ -96,11 +97,13 @@ agy-usage/
 ├── Sources/
 │   ├── AgyUsageCore/
 │   │   ├── AgyRunner.swift       # `agy -p "/usage"` 경로 탐색 및 실행
+│   │   ├── AppLanguage.swift     # 한국어/영어 설정 및 시스템 언어 기본값
 │   │   ├── QuotaModels.swift     # 그룹, 윈도우, 메뉴바 요약 모델
 │   │   ├── UsageParser.swift     # ANSI·스피너 정리 및 TTY/탭 ISO 파서
 │   │   └── UsagePolicy.swift     # 쿨다운 정책 및 원자적 JSON 캐시
 │   └── AgyUsageApp/
 │       ├── AppDelegate.swift     # 메뉴바 아이템, 팝오버 수명주기, 키 모니터
+│       ├── AppStrings.swift      # 한국어/영어 UI 문구 테이블
 │       ├── HotKeyManager.swift   # 세션 최상위 CGEventTap 및 Carbon fallback
 │       ├── LaunchAgentManager.swift
 │       ├── OrcaTheme.swift       # 다크/라이트 적응형 색상 팔레트

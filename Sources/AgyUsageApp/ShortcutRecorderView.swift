@@ -5,6 +5,7 @@ import SwiftUI
 struct ShortcutRecorderView: View {
     let currentSpec: HotKeySpec
     let theme: OrcaTheme
+    let strings: AppStrings
     let onRecordingChanged: (Bool) -> Void
     let onSelect: (HotKeySpec) -> Void
     let onReset: () -> Void
@@ -27,7 +28,7 @@ struct ShortcutRecorderView: View {
                         Circle()
                             .fill(theme.accent)
                             .frame(width: 6, height: 6)
-                        Text(hintText ?? "키 조합 입력...")
+                        Text(hintText ?? strings.recordShortcutPrompt)
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(theme.accent)
                     } else {
@@ -52,7 +53,7 @@ struct ShortcutRecorderView: View {
                 )
             }
             .buttonStyle(.plain)
-            .help("클릭 후 원하는 단축키를 누르세요 (Esc 취소)")
+            .help(strings.recordShortcutHelp)
 
             if currentSpec != .defaultSpec && !isRecording {
                 Button {
@@ -72,7 +73,7 @@ struct ShortcutRecorderView: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .help("기본 단축키(⌃ ⌥ U)로 복원")
+                .help(strings.resetShortcutHelp)
             }
         }
         .onDisappear {
@@ -96,7 +97,7 @@ struct ShortcutRecorderView: View {
             let candidate = HotKeySpec(keyCode: UInt32(event.keyCode), carbonModifiers: modifiers)
 
             guard candidate.hasPrimaryModifier else {
-                hintText = "⌃ ⌥ ⌘ 포함 필요"
+                hintText = strings.modifierRequiredHint
                 return nil
             }
 

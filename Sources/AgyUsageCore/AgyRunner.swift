@@ -8,18 +8,39 @@ public enum AgyRunnerError: LocalizedError, Sendable, Equatable {
     case launchFailed(String)
 
     public var errorDescription: String? {
-        switch self {
-        case .binaryNotFound:
-            return "agy CLI를 찾을 수 없습니다 (~/.local/bin/agy 확인 필요)"
-        case .timedOut(let seconds):
-            return "agy /usage 응답이 \(seconds)초 내에 완료되지 않았습니다"
-        case .nonZeroExit(let code, let stderr):
-            let detail = stderr.isEmpty ? "" : ": \(stderr)"
-            return "agy /usage 호출 실패 (종료 코드 \(code)\(detail))"
-        case .emptyOutput:
-            return "agy /usage 출력이 비어 있습니다"
-        case .launchFailed(let message):
-            return "agy 실행 실패: \(message)"
+        localizedMessage(for: .systemDefault())
+    }
+
+    public func localizedMessage(for language: AppLanguage) -> String {
+        switch language {
+        case .korean:
+            switch self {
+            case .binaryNotFound:
+                return "agy CLI를 찾을 수 없습니다 (~/.local/bin/agy 확인 필요)"
+            case .timedOut(let seconds):
+                return "agy /usage 응답이 \(seconds)초 내에 완료되지 않았습니다"
+            case .nonZeroExit(let code, let stderr):
+                let detail = stderr.isEmpty ? "" : ": \(stderr)"
+                return "agy /usage 호출 실패 (종료 코드 \(code)\(detail))"
+            case .emptyOutput:
+                return "agy /usage 출력이 비어 있습니다"
+            case .launchFailed(let message):
+                return "agy 실행 실패: \(message)"
+            }
+        case .english:
+            switch self {
+            case .binaryNotFound:
+                return "agy CLI not found (check ~/.local/bin/agy)"
+            case .timedOut(let seconds):
+                return "agy /usage timed out after \(seconds)s"
+            case .nonZeroExit(let code, let stderr):
+                let detail = stderr.isEmpty ? "" : ": \(stderr)"
+                return "agy /usage failed (exit code \(code)\(detail))"
+            case .emptyOutput:
+                return "agy /usage returned empty output"
+            case .launchFailed(let message):
+                return "Failed to launch agy: \(message)"
+            }
         }
     }
 }

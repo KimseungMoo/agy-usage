@@ -159,4 +159,42 @@ struct UsageCoreTests {
         let snapshot = try await runner.fetchUsage(timeout: 5)
         #expect(snapshot.menuBarSummary == "G92 C80")
     }
+
+    @Test("Detects AppLanguage defaults and formats labels in Korean and English")
+    func bilingualCoreFormatting() {
+        #expect(AppLanguage.systemDefault(preferredLanguages: ["ko-KR", "en-US"]) == .korean)
+        #expect(AppLanguage.systemDefault(preferredLanguages: ["en-US", "ko-KR"]) == .english)
+        #expect(AppLanguage.systemDefault(preferredLanguages: ["ja-JP"]) == .english)
+        #expect(AppLanguage.systemDefault(preferredLanguages: []) == .english)
+
+        #expect(QuotaWindowType.fiveHour.shortLabel(rawLabel: "Five Hour", language: .korean) == "5시간")
+        #expect(QuotaWindowType.fiveHour.shortLabel(rawLabel: "Five Hour", language: .english) == "5-Hour")
+        #expect(QuotaWindowType.weekly.shortLabel(rawLabel: "Weekly", language: .korean) == "주간")
+        #expect(QuotaWindowType.weekly.shortLabel(rawLabel: "Weekly", language: .english) == "Weekly")
+
+        let base = Date(timeIntervalSince1970: 1_796_100_000)
+        #expect(UsageParser.formatRelativeAge(since: base, now: base.addingTimeInterval(20), language: .korean) == "방금 확인")
+        #expect(UsageParser.formatRelativeAge(since: base, now: base.addingTimeInterval(20), language: .english) == "Just now")
+        #expect(UsageParser.formatRelativeAge(since: base, now: base.addingTimeInterval(180), language: .korean) == "3분 전 확인")
+        #expect(UsageParser.formatRelativeAge(since: base, now: base.addingTimeInterval(180), language: .english) == "3m ago")
+
+        let entry = QuotaEntry(
+            groupName: "Gemini Models",
+            limitLabel: "Five Hour Limit Remaining",
+            windowType: .fiveHour,
+            remainingPercent: 90,
+            resetAtRaw: "2026-12-01T10:00:00Z",
+            resetAtDate: base.addingTimeInterval(3 * 3600 + 15 * 60)
+        )
+        let koReset = UsageParser.formatResetDescription(entry: entry, now: base, language: .korean)
+        let enReset = UsageParser.formatResetDescription(entry: entry, now: base, language: .english)
+        #expect(koReset?.contains("3시간 15분 후") == true)
+        #expect(koReset?.hasPrefix("리셋 ") == true)
+        #expect(enReset?.contains("in 3h 15m") == true)
+        #expect(enReset?.hasPrefix("Resets ") == true)
+
+        #expect(AgyRunnerError.binaryNotFound.localizedMessage(for: .korean).contains("찾을 수 없습니다"))
+        #expect(AgyRunnerError.binaryNotFound.localizedMessage(for: .english).contains("not found"))
+        #expect(AgyRunnerError.timedOut(seconds: 30).localizedMessage(for: .english) == "agy /usage timed out after 30s")
+    }
 }

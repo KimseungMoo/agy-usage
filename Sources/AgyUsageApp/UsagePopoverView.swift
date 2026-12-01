@@ -18,6 +18,10 @@ struct UsagePopoverView: View {
         OrcaTheme(colorScheme: colorScheme)
     }
 
+    private var strings: AppStrings {
+        store.strings
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             headerSection
@@ -144,7 +148,7 @@ struct UsagePopoverView: View {
             }
             .buttonStyle(.plain)
             .disabled(store.isLoading || !store.canManualRefresh)
-            .help(store.canManualRefresh ? "사용량 새로고침 (⌘ R)" : "잠시 후 다시 새로고침 가능 (⌘ R)")
+            .help(strings.refreshHelp(canRefresh: store.canManualRefresh))
 
             Button {
                 withAnimation(.easeInOut(duration: 0.16)) {
@@ -165,7 +169,7 @@ struct UsagePopoverView: View {
                     )
             }
             .buttonStyle(.plain)
-            .help("설정")
+            .help(strings.settingsHelp)
         }
     }
 
@@ -232,7 +236,7 @@ struct UsagePopoverView: View {
     private func quotaEntryRow(_ entry: QuotaEntry) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
-                Text(entry.windowType.shortLabel(rawLabel: entry.limitLabel))
+                Text(entry.windowType.shortLabel(rawLabel: entry.limitLabel, language: store.language))
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(theme.textSecondary)
 
@@ -258,7 +262,11 @@ struct UsagePopoverView: View {
             }
             .frame(height: 5)
 
-            if let resetText = UsageParser.formatResetDescription(entry: entry, now: store.now) {
+            if let resetText = UsageParser.formatResetDescription(
+                entry: entry,
+                now: store.now,
+                language: store.language
+            ) {
                 Text(resetText)
                     .font(.system(size: 10.5, weight: .regular, design: .monospaced))
                     .foregroundStyle(theme.textMuted)
@@ -272,10 +280,10 @@ struct UsagePopoverView: View {
             ProgressView()
                 .controlSize(.small)
             VStack(alignment: .leading, spacing: 2) {
-                Text("agy /usage 조회 중...")
+                Text(strings.loadingTitle)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(theme.textPrimary)
-                Text("공식 CLI 응답을 기다리고 있습니다 (약 5~8초)")
+                Text(strings.loadingSubtitle)
                     .font(.system(size: 10.5))
                     .foregroundStyle(theme.textMuted)
             }
@@ -294,11 +302,11 @@ struct UsagePopoverView: View {
 
     private var emptyInitialCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("아직 사용량을 조회하지 않았습니다")
+            Text(strings.emptyTitle)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(theme.textPrimary)
 
-            Text("정책 준수를 위해 백그라운드 폴링 없이 단축키(\(store.hotKey.displayString))나 새로고침을 누를 때만 1회 호출합니다.")
+            Text(strings.emptyDescription(hotKey: store.hotKey.displayString))
                 .font(.system(size: 11))
                 .foregroundStyle(theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -309,7 +317,7 @@ struct UsagePopoverView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 11, weight: .semibold))
-                    Text("지금 사용량 확인")
+                    Text(strings.checkUsageNow)
                         .font(.system(size: 11.5, weight: .semibold))
                 }
                 .foregroundStyle(.white)
@@ -339,7 +347,7 @@ struct UsagePopoverView: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 11.5))
                     .foregroundStyle(theme.danger)
-                Text("조회 실패")
+                Text(strings.fetchFailedTitle)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(theme.textPrimary)
             }
@@ -352,7 +360,7 @@ struct UsagePopoverView: View {
             Button {
                 store.handleTrigger(.manual)
             } label: {
-                Text("다시 시도")
+                Text(strings.retryButton)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(theme.textPrimary)
                     .frame(maxWidth: .infinity)
@@ -403,13 +411,14 @@ struct UsagePopoverView: View {
         VStack(alignment: .leading, spacing: 9) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text("단축키")
+                    Text(strings.shortcutLabel)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(theme.textSecondary)
                     Spacer()
                     ShortcutRecorderView(
                         currentSpec: store.hotKey,
                         theme: theme,
+                        strings: strings,
                         onRecordingChanged: { store.setRecordingShortcut($0) },
                         onSelect: { store.updateHotKey($0) },
                         onReset: { store.resetHotKeyToDefault() }
@@ -421,15 +430,15 @@ struct UsagePopoverView: View {
                         .fill(store.hotKeyMode == .eventTap ? theme.healthy : theme.warning)
                         .frame(width: 5, height: 5)
                     if store.hotKeyMode == .eventTap {
-                        Text("최상위 우선순위 활성")
+                        Text(strings.topPriorityActive)
                             .font(.system(size: 10))
                             .foregroundStyle(theme.healthy)
                     } else {
-                        Text("기본 모드 · 손쉬운 사용 권한 필요")
+                        Text(strings.fallbackModePermissionNeeded)
                             .font(.system(size: 10))
                             .foregroundStyle(theme.warning)
                         Spacer()
-                        Button("권한 열기") {
+                        Button(strings.openPermissionButton) {
                             store.openAccessibilitySettings()
                         }
                         .font(.system(size: 10, weight: .medium))
@@ -440,7 +449,7 @@ struct UsagePopoverView: View {
             }
 
             HStack {
-                Text("메뉴바 잔여율 표시")
+                Text(strings.showMenuBarSummaryLabel)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(theme.textSecondary)
                 Spacer()
@@ -451,7 +460,7 @@ struct UsagePopoverView: View {
             }
 
             HStack {
-                Text("로그인 시 자동 실행")
+                Text(strings.launchAtLoginLabel)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(theme.textSecondary)
                 Spacer()
@@ -467,6 +476,14 @@ struct UsagePopoverView: View {
                 .labelsHidden()
             }
 
+            HStack {
+                Text(strings.languageLabel)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                Spacer()
+                languageSegmentedControl
+            }
+
             Divider()
                 .overlay(theme.subtleBorder)
 
@@ -474,7 +491,7 @@ struct UsagePopoverView: View {
                 Spacer()
                 Button(action: onQuit) {
                     HStack(spacing: 4) {
-                        Text("앱 종료")
+                        Text(strings.quitAppLabel)
                         Text("⌘ Q")
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(theme.textMuted)
@@ -496,10 +513,45 @@ struct UsagePopoverView: View {
         )
     }
 
+    private var languageSegmentedControl: some View {
+        HStack(spacing: 2) {
+            ForEach(AppLanguage.allCases, id: \.self) { option in
+                let isSelected = (store.language == option)
+                Button {
+                    store.language = option
+                } label: {
+                    Text(option.displayName)
+                        .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? theme.textPrimary : theme.textSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(isSelected ? theme.cardBackground : Color.clear)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .strokeBorder(isSelected ? theme.border : Color.clear, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(theme.elevatedBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(theme.subtleBorder, lineWidth: 1)
+        )
+    }
+
     private var footerSection: some View {
         HStack(spacing: 6) {
             if store.isLoading {
-                Text("agy /usage 조회 중...")
+                Text(strings.footerRefreshing)
                     .font(.system(size: 10.5))
                     .foregroundStyle(theme.textMuted)
             } else if let statusNotice = store.statusNotice {
@@ -509,18 +561,23 @@ struct UsagePopoverView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             } else if let snapshot = store.snapshot {
-                Text("\(UsageParser.formatRelativeAge(since: snapshot.fetchedAt, now: store.now)) · 수동 전용")
+                let age = UsageParser.formatRelativeAge(
+                    since: snapshot.fetchedAt,
+                    now: store.now,
+                    language: store.language
+                )
+                Text(strings.footerAgeManualOnly(age: age))
                     .font(.system(size: 10.5))
                     .foregroundStyle(theme.textMuted)
             } else {
-                Text("수동 조회 전용")
+                Text(strings.footerManualOnly)
                     .font(.system(size: 10.5))
                     .foregroundStyle(theme.textMuted)
             }
 
             Spacer()
 
-            Text("⌘ R 갱신")
+            Text(strings.footerRefreshHint)
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(theme.textMuted)
         }
@@ -538,12 +595,12 @@ struct UsagePopoverView: View {
             Image(systemName: "hand.raised.fill")
                 .font(.system(size: 10.5))
                 .foregroundStyle(theme.warning)
-            Text("최상위 단축키(\(store.hotKey.displayString)) 적용을 위해 손쉬운 사용 권한이 필요합니다")
+            Text(strings.accessibilityBannerText(hotKey: store.hotKey.displayString))
                 .font(.system(size: 10.5))
                 .foregroundStyle(theme.warning)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            Button("권한 설정") {
+            Button(strings.permissionSettingsButton) {
                 store.openAccessibilitySettings()
             }
             .font(.system(size: 10.5, weight: .semibold))

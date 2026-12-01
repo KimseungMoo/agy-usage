@@ -147,10 +147,14 @@ public enum UsageParser {
         return localFormatter.date(from: raw)
     }
 
-    public static func formatResetDescription(entry: QuotaEntry, now: Date = Date()) -> String? {
+    public static func formatResetDescription(
+        entry: QuotaEntry,
+        now: Date = Date(),
+        language: AppLanguage = .korean
+    ) -> String? {
         guard let date = entry.resetAtDate else {
             if let raw = entry.resetAtRaw, !raw.isEmpty {
-                return "리셋 \(raw)"
+                return language == .korean ? "리셋 \(raw)" : "Resets \(raw)"
             }
             return nil
         }
@@ -160,7 +164,7 @@ public enum UsageParser {
         let remaining = Int(date.timeIntervalSince(now))
 
         if remaining <= 0 {
-            return "리셋 \(formatted) · 곧 리셋"
+            return language == .korean ? "리셋 \(formatted) · 곧 리셋" : "Resets \(formatted) · soon"
         }
 
         let totalMinutes = remaining / 60
@@ -169,32 +173,47 @@ public enum UsageParser {
         let minutes = totalMinutes % 60
 
         let countdown: String
-        if days > 0 {
-            countdown = hours > 0 ? "\(days)일 \(hours)시간 후" : "\(days)일 후"
-        } else if hours > 0 {
-            countdown = minutes > 0 ? "\(hours)시간 \(minutes)분 후" : "\(hours)시간 후"
-        } else {
-            countdown = "\(max(1, minutes))분 후"
+        switch language {
+        case .korean:
+            if days > 0 {
+                countdown = hours > 0 ? "\(days)일 \(hours)시간 후" : "\(days)일 후"
+            } else if hours > 0 {
+                countdown = minutes > 0 ? "\(hours)시간 \(minutes)분 후" : "\(hours)시간 후"
+            } else {
+                countdown = "\(max(1, minutes))분 후"
+            }
+            return "리셋 \(formatted) · \(countdown)"
+        case .english:
+            if days > 0 {
+                countdown = hours > 0 ? "in \(days)d \(hours)h" : "in \(days)d"
+            } else if hours > 0 {
+                countdown = minutes > 0 ? "in \(hours)h \(minutes)m" : "in \(hours)h"
+            } else {
+                countdown = "in \(max(1, minutes))m"
+            }
+            return "Resets \(formatted) · \(countdown)"
         }
-
-        return "리셋 \(formatted) · \(countdown)"
     }
 
-    public static func formatRelativeAge(since date: Date, now: Date = Date()) -> String {
+    public static func formatRelativeAge(
+        since date: Date,
+        now: Date = Date(),
+        language: AppLanguage = .korean
+    ) -> String {
         let elapsed = max(0, Int(now.timeIntervalSince(date)))
         if elapsed < 60 {
-            return "방금 확인"
+            return language == .korean ? "방금 확인" : "Just now"
         }
         let minutes = elapsed / 60
         if minutes < 60 {
-            return "\(minutes)분 전 확인"
+            return language == .korean ? "\(minutes)분 전 확인" : "\(minutes)m ago"
         }
         let hours = minutes / 60
         if hours < 24 {
-            return "\(hours)시간 전 확인"
+            return language == .korean ? "\(hours)시간 전 확인" : "\(hours)h ago"
         }
         let days = hours / 24
-        return "\(days)일 전 확인"
+        return language == .korean ? "\(days)일 전 확인" : "\(days)d ago"
     }
 
     private struct MatchedRow {

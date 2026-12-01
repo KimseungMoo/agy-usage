@@ -9,6 +9,11 @@ public enum HotKeyMode: Equatable, Sendable {
     case unavailable
 }
 
+public struct HotKeyRegistrationError: Equatable, Sendable {
+    public let spec: HotKeySpec
+    public let status: OSStatus
+}
+
 public struct HotKeySpec: Codable, Equatable, Sendable {
     public let keyCode: UInt32
     public let carbonModifiers: UInt32
@@ -285,7 +290,7 @@ final class HotKeyManager {
     }
 
     @discardableResult
-    func register(spec: HotKeySpec) -> String? {
+    func register(spec: HotKeySpec) -> HotKeyRegistrationError? {
         currentSpec = spec
         Self.saveSpec(spec)
         Self.activeDispatcher = self
@@ -318,7 +323,7 @@ final class HotKeyManager {
     }
 
     @discardableResult
-    func resume() -> String? {
+    func resume() -> HotKeyRegistrationError? {
         isPaused = false
         HotKeyTapState.shared.setPaused(false)
         return register(spec: currentSpec)
@@ -385,7 +390,7 @@ final class HotKeyManager {
         }
     }
 
-    private func registerCarbonFallback(spec: HotKeySpec) -> String? {
+    private func registerCarbonFallback(spec: HotKeySpec) -> HotKeyRegistrationError? {
         installCarbonHandlerIfNeeded()
         unregisterCarbonHotKeyOnly()
 
@@ -405,7 +410,7 @@ final class HotKeyManager {
             return nil
         }
 
-        return "단축키 \(spec.displayString) 등록 실패 (다른 앱과 충돌 가능, 코드 \(status))"
+        return HotKeyRegistrationError(spec: spec, status: status)
     }
 
     private func unregisterCarbonHotKeyOnly() {
