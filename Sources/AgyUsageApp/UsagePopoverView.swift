@@ -1,0 +1,511 @@
+import AgyUsageCore
+import SwiftUI
+
+struct UsagePopoverView: View {
+    @ObservedObject var store: UsageStore
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var showSettings = false
+
+    let onQuit: () -> Void
+
+    private var theme: OrcaTheme {
+        OrcaTheme(colorScheme: colorScheme)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            headerSection
+
+            if let hotKeyError = store.hotKeyError {
+                noticeBanner(text: hotKeyError, tone: .warning)
+            } else if let statusNotice = store.statusNotice {
+                noticeBanner(text: statusNotice, tone: .neutral)
+            }
+
+            if let errorMessage = store.errorMessage {
+                if store.snapshot == nil {
+                    emptyErrorCard(message: errorMessage)
+                } else {
+                    noticeBanner(text: errorMessage, tone: .danger)
+                }
+            }
+
+            contentSection
+
+            if showSettings {
+                settingsSection
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            footerSection
+        }
+        .padding(14)
+        .frame(width: 320)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(theme.popoverBackground)
+        .animation(.easeOut(duration: 0.16), value: showSettings)
+        .animation(.easeOut(duration: 0.16), value: store.isLoading)
+    }
+
+    private var headerSection: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(statusDotColor)
+                .frame(width: 7, height: 7)
+
+            Text("agy Usage")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(theme.textPrimary)
+
+            Text(store.hotKey.displayString)
+                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(theme.textSecondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(theme.elevatedBackground)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .strokeBorder(theme.subtleBorder, lineWidth: 1)
+                )
+
+            Spacer(minLength: 4)
+
+            Button {
+                store.handleTrigger(.manual)
+            } label: {
+                Group {
+                    if store.isLoading {
+                        ProgressView()
+                            .controlSize(.small)
+                            .scaleEffect(0.68)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                }
+                .foregroundStyle(store.canManualRefresh ? theme.textPrimary : theme.textMuted)
+                .frame(width: 26, height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(theme.cardBackground)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(theme.border, lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(store.isLoading || !store.canManualRefresh)
+            .help(store.canManualRefresh ? "사용량 새로고침 (⌘R)" : "잠시 후 다시 새로고침 가능 (⌘R)")
+
+            Button {
+                showSettings.toggle()
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(showSettings ? theme.textPrimary : theme.textSecondary)
+                    .frame(width: 26, height: 26)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(showSettings ? theme.elevatedBackground : theme.cardBackground)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(theme.border, lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+            .help("설정")
+        }
+    }
+
+    @ViewBuilder
+    private var contentSection: some View {
+        if let snapshot = store.snapshot {
+            if !snapshot.groups.isEmpty {
+                VStack(spacing: 8) {
+                    ForEach(snapshot.groups) { group in
+                        quotaGroupCard(group)
+                    }
+                }
+            } else if !snapshot.rawOutput.isEmpty {
+                rawOutputCard(snapshot.rawOutput)
+            }
+        } else if store.isLoading {
+            loadingCard
+        } else if store.errorMessage == nil {
+            emptyInitialCard
+        }
+    }
+
+    private func quotaGroupCard(_ group: QuotaGroup) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text(group.name)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+
+                Spacer()
+
+                Text(group.shortCode)
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(theme.textSecondary)
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(theme.elevatedBackground)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(theme.subtleBorder, lineWidth: 1)
+                    )
+            }
+
+            VStack(alignment: .leading, spacing: 9) {
+                ForEach(group.entries) { entry in
+                    quotaEntryRow(entry)
+                }
+            }
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(theme.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(theme.border, lineWidth: 1)
+        )
+    }
+
+    private func quotaEntryRow(_ entry: QuotaEntry) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(entry.windowType.shortLabel(rawLabel: entry.limitLabel))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+
+                Spacer()
+
+                Text("\(entry.remainingPercent)%")
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.textPrimary)
+            }
+
+            GeometryReader { geometry in
+                let ratio = CGFloat(entry.remainingPercent) / 100.0
+                let fillWidth = max(ratio > 0 ? 4 : 0, geometry.size.width * ratio)
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(theme.track)
+                        .frame(height: 5)
+                    Capsule()
+                        .fill(theme.quotaBarColor(for: entry.remainingPercent))
+                        .frame(width: fillWidth, height: 5)
+                }
+            }
+            .frame(height: 5)
+
+            if let resetText = UsageParser.formatResetDescription(entry: entry, now: store.now) {
+                Text(resetText)
+                    .font(.system(size: 10.5, weight: .regular, design: .monospaced))
+                    .foregroundStyle(theme.textMuted)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private var loadingCard: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .controlSize(.small)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("agy /usage 조회 중...")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(theme.textPrimary)
+                Text("공식 CLI 응답을 기다리고 있습니다 (약 5~8초)")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.textMuted)
+            }
+            Spacer()
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(theme.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(theme.border, lineWidth: 1)
+        )
+    }
+
+    private var emptyInitialCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("아직 사용량을 조회하지 않았습니다")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.textPrimary)
+
+            Text("정책 준수를 위해 백그라운드 폴링 없이 단축키(\(store.hotKey.displayString))나 새로고침을 누를 때만 1회 호출합니다.")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                store.handleTrigger(.manual)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("지금 사용량 확인")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(theme.accent)
+                )
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(theme.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(theme.border, lineWidth: 1)
+        )
+    }
+
+    private func emptyErrorCard(message: String) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(theme.danger)
+                Text("조회 실패")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+            }
+
+            Text(message)
+                .font(.system(size: 11))
+                .foregroundStyle(theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                store.handleTrigger(.manual)
+            } label: {
+                Text("다시 시도")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textPrimary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(theme.elevatedBackground)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(theme.border, lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(theme.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(theme.danger.opacity(0.4), lineWidth: 1)
+        )
+    }
+
+    private func rawOutputCard(_ text: String) -> some View {
+        ScrollView {
+            Text(text)
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(theme.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+        }
+        .frame(maxHeight: 150)
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(theme.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(theme.border, lineWidth: 1)
+        )
+    }
+
+    private var settingsSection: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text("단축키")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                Spacer()
+                ShortcutRecorderView(
+                    currentSpec: store.hotKey,
+                    theme: theme,
+                    onRecordingChanged: { store.setRecordingShortcut($0) },
+                    onSelect: { store.updateHotKey($0) },
+                    onReset: { store.resetHotKeyToDefault() }
+                )
+            }
+
+            HStack {
+                Text("메뉴바 잔여율 표시")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                Spacer()
+                Toggle("", isOn: $store.showSummaryInMenuBar)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+            }
+
+            HStack {
+                Text("로그인 시 자동 실행")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                Spacer()
+                Toggle(
+                    "",
+                    isOn: Binding(
+                        get: { store.launchAtLogin },
+                        set: { store.setLaunchAtLogin($0) }
+                    )
+                )
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .labelsHidden()
+            }
+
+            Divider()
+                .overlay(theme.subtleBorder)
+
+            HStack {
+                Spacer()
+                Button(action: onQuit) {
+                    HStack(spacing: 4) {
+                        Text("앱 종료")
+                        Text("⌘Q")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(theme.textMuted)
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(11)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(theme.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(theme.border, lineWidth: 1)
+        )
+    }
+
+    private var footerSection: some View {
+        HStack(spacing: 6) {
+            if store.isLoading {
+                Text("agy /usage 조회 중...")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.textMuted)
+            } else if let snapshot = store.snapshot {
+                Text("\(UsageParser.formatRelativeAge(since: snapshot.fetchedAt, now: store.now)) · 수동 전용")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.textMuted)
+            } else {
+                Text("수동 조회 전용")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.textMuted)
+            }
+
+            Spacer()
+
+            Text("⌘R 갱신")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(theme.textMuted)
+        }
+        .padding(.horizontal, 2)
+    }
+
+    private enum NoticeTone {
+        case neutral
+        case warning
+        case danger
+    }
+
+    private func noticeBanner(text: String, tone: NoticeTone) -> some View {
+        let tint: Color = switch tone {
+        case .neutral: theme.textSecondary
+        case .warning: theme.warning
+        case .danger: theme.danger
+        }
+        let borderColor: Color = switch tone {
+        case .neutral: theme.subtleBorder
+        case .warning: theme.warning.opacity(0.4)
+        case .danger: theme.danger.opacity(0.4)
+        }
+
+        return HStack(spacing: 6) {
+            if tone != .neutral {
+                Image(systemName: "exclamationmark.circle")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(tint)
+            }
+            Text(text)
+                .font(.system(size: 10.5))
+                .foregroundStyle(tint)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(theme.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(borderColor, lineWidth: 1)
+        )
+    }
+
+    private var statusDotColor: Color {
+        if store.errorMessage != nil {
+            return theme.danger
+        }
+        if store.isLoading {
+            return theme.accent
+        }
+        guard let snapshot = store.snapshot else {
+            return theme.textMuted
+        }
+        let minPercent = snapshot.groups
+            .flatMap(\.entries)
+            .map(\.remainingPercent)
+            .min() ?? 100
+        return theme.quotaBarColor(for: minPercent)
+    }
+}
