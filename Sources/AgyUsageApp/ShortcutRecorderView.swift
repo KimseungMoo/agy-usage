@@ -31,9 +31,13 @@ struct ShortcutRecorderView: View {
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(theme.accent)
                     } else {
-                        Text(currentSpec.displayString)
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundStyle(theme.textPrimary)
+                        HStack(spacing: 3.5) {
+                            ForEach(Array(currentSpec.displayTokens.enumerated()), id: \.offset) { _, token in
+                                Text(token)
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(theme.textPrimary)
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 9)
@@ -68,7 +72,7 @@ struct ShortcutRecorderView: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .help("기본 단축키(⌃⌥U)로 복원")
+                .help("기본 단축키(⌃ ⌥ U)로 복원")
             }
         }
         .onDisappear {

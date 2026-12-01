@@ -46,13 +46,18 @@ public struct HotKeySpec: Codable, Equatable, Sendable {
         return (carbonModifiers & mask) != 0
     }
 
+    public var displayTokens: [String] {
+        var tokens: [String] = []
+        if (carbonModifiers & UInt32(controlKey)) != 0 { tokens.append("⌃") }
+        if (carbonModifiers & UInt32(optionKey)) != 0 { tokens.append("⌥") }
+        if (carbonModifiers & UInt32(shiftKey)) != 0 { tokens.append("⇧") }
+        if (carbonModifiers & UInt32(cmdKey)) != 0 { tokens.append("⌘") }
+        tokens.append(Self.keyDisplayName(for: keyCode))
+        return tokens
+    }
+
     public var displayString: String {
-        var prefix = ""
-        if (carbonModifiers & UInt32(controlKey)) != 0 { prefix += "⌃" }
-        if (carbonModifiers & UInt32(optionKey)) != 0 { prefix += "⌥" }
-        if (carbonModifiers & UInt32(shiftKey)) != 0 { prefix += "⇧" }
-        if (carbonModifiers & UInt32(cmdKey)) != 0 { prefix += "⌘" }
-        return prefix + Self.keyDisplayName(for: keyCode)
+        displayTokens.joined(separator: " ")
     }
 
     public static func keyDisplayName(for keyCode: UInt32) -> String {

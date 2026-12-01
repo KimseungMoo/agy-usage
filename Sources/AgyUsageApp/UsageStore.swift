@@ -85,9 +85,9 @@ final class UsageStore: ObservableObject {
     var menuBarTooltip: String {
         if let snapshot {
             let age = UsageParser.formatRelativeAge(since: snapshot.fetchedAt, now: now)
-            return "agy Usage · \(age) (\(hotKey.displayString))"
+            return "Antigravity Usage · \(age) (\(hotKey.displayString))"
         }
-        return "agy Usage · 단축키 \(hotKey.displayString)"
+        return "Antigravity Usage · 단축키 \(hotKey.displayString)"
     }
 
     func tickNow() {

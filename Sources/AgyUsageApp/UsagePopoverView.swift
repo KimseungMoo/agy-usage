@@ -1,7 +1,14 @@
 import AgyUsageCore
+import AppKit
 import SwiftUI
 
 struct UsagePopoverView: View {
+    private static let antigravityIcon: NSImage? = {
+        let appPath = "/Applications/Antigravity.app"
+        guard FileManager.default.fileExists(atPath: appPath) else { return nil }
+        return NSWorkspace.shared.icon(forFile: appPath)
+    }()
+
     @ObservedObject var store: UsageStore
     @Environment(\.colorScheme) private var colorScheme
 
@@ -57,27 +64,57 @@ struct UsagePopoverView: View {
 
     private var headerSection: some View {
         HStack(spacing: 8) {
-            Circle()
-                .fill(statusDotColor)
-                .frame(width: 7, height: 7)
+            HStack(spacing: 6) {
+                ZStack(alignment: .bottomTrailing) {
+                    if let icon = Self.antigravityIcon {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 19, height: 19)
+                    } else {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                            .frame(width: 19, height: 19)
+                    }
 
-            Text("agy Usage")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(theme.textPrimary)
+                    Circle()
+                        .fill(statusDotColor)
+                        .frame(width: 6, height: 6)
+                        .overlay(
+                            Circle()
+                                .stroke(theme.popoverBackground, lineWidth: 1.2)
+                        )
+                        .offset(x: 1, y: 1)
+                }
 
-            Text(store.hotKey.displayString)
-                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(theme.textSecondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(theme.elevatedBackground)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .strokeBorder(theme.subtleBorder, lineWidth: 1)
-                )
+                Text("Antigravity Usage")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            HStack(spacing: 3.5) {
+                ForEach(Array(store.hotKey.displayTokens.enumerated()), id: \.offset) { _, token in
+                    Text(token)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(theme.textSecondary)
+                }
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(theme.elevatedBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(theme.subtleBorder, lineWidth: 1)
+            )
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.leading, 2)
 
             Spacer(minLength: 4)
 
@@ -107,7 +144,7 @@ struct UsagePopoverView: View {
             }
             .buttonStyle(.plain)
             .disabled(store.isLoading || !store.canManualRefresh)
-            .help(store.canManualRefresh ? "사용량 새로고침 (⌘R)" : "잠시 후 다시 새로고침 가능 (⌘R)")
+            .help(store.canManualRefresh ? "사용량 새로고침 (⌘ R)" : "잠시 후 다시 새로고침 가능 (⌘ R)")
 
             Button {
                 withAnimation(.easeInOut(duration: 0.16)) {
@@ -438,7 +475,7 @@ struct UsagePopoverView: View {
                 Button(action: onQuit) {
                     HStack(spacing: 4) {
                         Text("앱 종료")
-                        Text("⌘Q")
+                        Text("⌘ Q")
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(theme.textMuted)
                     }
@@ -483,7 +520,7 @@ struct UsagePopoverView: View {
 
             Spacer()
 
-            Text("⌘R 갱신")
+            Text("⌘ R 갱신")
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(theme.textMuted)
         }
