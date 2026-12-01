@@ -21,7 +21,6 @@ AgyUsage displays your latest cached 5-hour remaining quota in the macOS menu ba
 
 <p align="center">
   <img src="docs/screenshot-en.png" width="300" alt="AgyUsage popover (English)" />
-  <img src="docs/screenshot-ko.png" width="300" alt="AgyUsage popover (Korean)" />
 </p>
 
 ## Requirements & Install

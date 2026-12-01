@@ -21,7 +21,6 @@ AgyUsage는 마지막으로 조회한 5시간 잔여율을 macOS 메뉴바에 �
 
 <p align="center">
   <img src="docs/screenshot-ko.png" width="300" alt="AgyUsage 팝오버 (한국어)" />
-  <img src="docs/screenshot-en.png" width="300" alt="AgyUsage 팝오버 (영어)" />
 </p>
 
 ## 요구사항 및 설치
