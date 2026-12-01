@@ -48,7 +48,15 @@ struct UsagePopoverView: View {
         .padding(14)
         .frame(width: 320)
         .fixedSize(horizontal: false, vertical: true)
-        .background(theme.popoverBackground)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(theme.popoverBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(theme.border, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onChange(of: store.selectedProvider) { _, _ in
             showErrorDetails = false
             copiedTarget = nil

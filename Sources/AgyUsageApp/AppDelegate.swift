@@ -5,10 +5,14 @@ import Combine
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
-    private var popover: NSPopover?
-    private var popoverAnchorWindow: NSWindow?
+    private var panel: PopoverPanel?
+    private var hostingController: PopoverHostingController<UsagePopoverView>?
+    private var lockedPanelOriginX: CGFloat?
+    private var lockedPanelTopY: CGFloat?
+    private var lockedScreenVisibleFrame: NSRect?
+    private var isUpdatingPanelFrame = false
     private var hotKeyManager: HotKeyManager?
     private var store: UsageStore?
     private var cancellables = Set<AnyCancellable>()
@@ -47,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
 
         setupStatusItem(store: usageStore)
-        setupPopover(store: usageStore)
+        setupPanel(store: usageStore)
         setupContextMenu(store: usageStore)
         bindStoreUpdates(store: usageStore)
     }
@@ -57,8 +61,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         removeMonitors()
         appearanceObservation?.invalidate()
         appearanceObservation = nil
-        popoverAnchorWindow?.orderOut(nil)
-        popoverAnchorWindow = nil
+        panel?.orderOut(nil)
+        panel = nil
+        hostingController = nil
         hotKeyManager?.unregister()
     }
 
@@ -156,19 +161,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    private func setupPopover(store: UsageStore) {
-        let popover = NSPopover()
-        popover.behavior = .applicationDefined
-        popover.animates = true
-        popover.delegate = self
-
+    private func setupPanel(store: UsageStore) {
         let rootView = UsagePopoverView(store: store) {
             NSApp.terminate(nil)
         }
-        let hostingController = NSHostingController(rootView: rootView)
-        hostingController.sizingOptions = .preferredContentSize
-        popover.contentViewController = hostingController
-        self.popover = popover
+        let hostingController = PopoverHostingController(rootView: rootView)
+        hostingController.sizingOptions = []
+        hostingController.view.wantsLayer = true
+        hostingController.view.layer?.backgroundColor = NSColor.clear.cgColor
+
+        let panel = PopoverPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 320),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.isReleasedWhenClosed = false
+        panel.sharingType = .readOnly
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.contentViewController = hostingController
+
+        hostingController.onLayout = { [weak self] size in
+            self?.schedulePanelResize(to: size)
+        }
+
+        self.hostingController = hostingController
+        self.panel = panel
     }
 
     private func setupContextMenu(store: UsageStore) {
@@ -335,8 +360,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func togglePopoverFromMenuClick() {
-        guard let popover else { return }
-        if popover.isShown {
+        guard let panel else { return }
+        if panel.isVisible {
             closePopover()
         } else {
             showPopover(trigger: .menuClick)
@@ -344,83 +369,94 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func togglePopoverFromShortcut() {
-        guard let popover else { return }
-        if popover.isShown {
+        guard let panel else { return }
+        if panel.isVisible {
             closePopover()
         } else {
             showPopover(trigger: .shortcut)
         }
     }
 
-    private func ensurePopoverAnchorWindow(frame: NSRect, level: NSWindow.Level) -> (NSWindow, NSView) {
-        if let window = popoverAnchorWindow, let anchorView = window.contentView {
-            window.level = level
-            window.setFrame(frame, display: false)
-            anchorView.frame = NSRect(origin: .zero, size: frame.size)
-            return (window, anchorView)
-        }
-
-        let window = NSWindow(
-            contentRect: frame,
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.ignoresMouseEvents = true
-        window.isReleasedWhenClosed = false
-        window.level = level
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
-
-        let anchorView = FlippedAnchorView(frame: NSRect(origin: .zero, size: frame.size))
-        anchorView.autoresizingMask = [.width, .height]
-        window.contentView = anchorView
-
-        self.popoverAnchorWindow = window
-        return (window, anchorView)
-    }
-
     private func showPopover(trigger: RefreshTrigger) {
-        guard let popover, let button = statusItem?.button else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        if !popover.isShown {
+        guard let panel, let hostingController, let button = statusItem?.button else { return }
+
+        if !panel.isVisible {
+            hostingController.view.layoutSubtreeIfNeeded()
+            let fitting = hostingController.view.fittingSize
+            let width = max(320, round(fitting.width))
+            let height = max(240, round(fitting.height))
+
             if let buttonWindow = button.window {
                 let windowRect = button.convert(button.bounds, to: nil)
                 let screenRect = buttonWindow.convertToScreen(windowRect)
-                if screenRect.width > 0 && screenRect.height > 0 {
-                    let (anchorWindow, anchorView) = ensurePopoverAnchorWindow(
-                        frame: screenRect,
-                        level: buttonWindow.level
-                    )
-                    anchorWindow.orderFrontRegardless()
-                    popover.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .maxY)
-                } else {
-                    popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
-                }
-            } else {
-                popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
+                let targetScreen = NSScreen.screens.first(where: {
+                    $0.frame.contains(NSPoint(x: screenRect.midX, y: screenRect.midY))
+                }) ?? buttonWindow.screen ?? NSScreen.main ?? NSScreen.screens.first
+                let visible = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+                let rawX = round(screenRect.midX - width / 2)
+                let originX = min(max(rawX, visible.minX + 8), max(visible.minX + 8, visible.maxX - width - 8))
+                let topY = round(screenRect.minY - 6)
+                let originY = max(visible.minY + 8, topY - height)
+
+                lockedPanelOriginX = originX
+                lockedPanelTopY = topY
+                lockedScreenVisibleFrame = visible
+                panel.setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
+            } else if let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
+                let originX = max(visible.minX + 8, visible.maxX - width - 16)
+                let topY = visible.maxY - 6
+                let originY = max(visible.minY + 8, topY - height)
+
+                lockedPanelOriginX = originX
+                lockedPanelTopY = topY
+                lockedScreenVisibleFrame = visible
+                panel.setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
             }
+
+            panel.invalidateShadow()
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+            store?.tickNow()
+            installMonitors()
+            startUiRefreshTimer()
         }
+
         store?.handleTrigger(trigger)
     }
 
+    private func schedulePanelResize(to rawSize: CGSize) {
+        guard let panel, panel.isVisible, !isUpdatingPanelFrame else { return }
+        let targetWidth = max(320, round(rawSize.width))
+        let targetHeight = max(120, round(rawSize.height))
+        guard abs(panel.frame.width - targetWidth) > 0.5 || abs(panel.frame.height - targetHeight) > 0.5 else {
+            return
+        }
+
+        let originX = lockedPanelOriginX ?? panel.frame.origin.x
+        let topY = lockedPanelTopY ?? panel.frame.maxY
+        let minY = (lockedScreenVisibleFrame?.minY ?? 0) + 8
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let panel = self.panel, panel.isVisible else { return }
+            guard abs(panel.frame.width - targetWidth) > 0.5 || abs(panel.frame.height - targetHeight) > 0.5 else {
+                return
+            }
+            self.isUpdatingPanelFrame = true
+            defer { self.isUpdatingPanelFrame = false }
+            let originY = max(minY, topY - targetHeight)
+            panel.setFrame(NSRect(x: originX, y: originY, width: targetWidth, height: targetHeight), display: true)
+            panel.invalidateShadow()
+        }
+    }
+
     private func closePopover() {
-        popover?.performClose(nil)
-    }
-
-    func popoverDidShow(_ notification: Notification) {
-        store?.tickNow()
-        installMonitors()
-        startUiRefreshTimer()
-        popover?.contentViewController?.view.window?.makeKey()
-    }
-
-    func popoverDidClose(_ notification: Notification) {
+        guard let panel, panel.isVisible else { return }
+        panel.orderOut(nil)
         stopUiRefreshTimer()
         removeMonitors()
-        popoverAnchorWindow?.orderOut(nil)
+        lockedPanelOriginX = nil
+        lockedPanelTopY = nil
+        lockedScreenVisibleFrame = nil
         if store?.isRecordingShortcut == true {
             store?.setRecordingShortcut(false)
         }
@@ -435,7 +471,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.closePopover()
+                guard let self, let panel = self.panel, panel.isVisible else { return }
+                // Do not dismiss when a screenshot tool (e.g. screencaptureui) clicks inside the panel.
+                if panel.frame.contains(NSEvent.mouseLocation) {
+                    return
+                }
+                self.closePopover()
             }
         }
 
@@ -492,6 +533,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 }
 
-private final class FlippedAnchorView: NSView {
-    override var isFlipped: Bool { true }
+private final class PopoverPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+private final class PopoverHostingController<Content: View>: NSHostingController<Content> {
+    var onLayout: ((CGSize) -> Void)?
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        onLayout?(view.fittingSize)
+    }
 }
