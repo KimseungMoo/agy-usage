@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var refreshMenuItem: NSMenuItem?
     private var quitMenuItem: NSMenuItem?
     private var lastRenderedButtonKey: String?
+    private var lastDismissedByGlobalClickAt: Date?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let bundleID = Bundle.main.bundleIdentifier {
@@ -75,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         button.target = self
         button.action = #selector(handleStatusItemClick(_:))
-        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        button.sendAction(on: [.leftMouseDown, .rightMouseUp])
 
         appearanceObservation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in
@@ -360,6 +361,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        if panel?.isVisible != true,
+           let dismissedAt = lastDismissedByGlobalClickAt,
+           Date().timeIntervalSince(dismissedAt) < 0.25
+        {
+            lastDismissedByGlobalClickAt = nil
+            return
+        }
+        lastDismissedByGlobalClickAt = nil
+
         togglePopoverFromMenuClick()
     }
 
@@ -395,6 +405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showPopover(trigger: RefreshTrigger) {
         guard let panel, let button = statusItem?.button else { return }
+        lastDismissedByGlobalClickAt = nil
 
         if !panel.isVisible {
             let size = measuredPanelSize()
@@ -495,10 +506,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self, let panel = self.panel, panel.isVisible else { return }
+                let mouseLocation = NSEvent.mouseLocation
                 // Do not dismiss when a screenshot tool (e.g. screencaptureui) clicks inside the panel.
-                if panel.frame.contains(NSEvent.mouseLocation) {
+                if panel.frame.contains(mouseLocation) {
                     return
                 }
+                // Let status item button's own action handle clicks inside the status item bounds.
+                if let button = self.statusItem?.button, let buttonWindow = button.window {
+                    let buttonScreenRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+                    if buttonScreenRect.insetBy(dx: -4, dy: -4).contains(mouseLocation) {
+                        return
+                    }
+                }
+                self.lastDismissedByGlobalClickAt = Date()
                 self.closePopover()
             }
         }
