@@ -188,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let panel = PopoverPanel(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 380),
-            styleMask: [.borderless, .nonactivatingPanel],
+            styleMask: [.borderless],
             backing: .buffered,
             defer: false
         )
@@ -203,6 +203,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.sharingType = .readOnly
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.contentViewController = hostingController
+        panel.onKeyEquivalent = { [weak self] event in
+            self?.handlePanelKeyEvent(event) ?? false
+        }
 
         self.hostingController = hostingController
         self.panel = panel
@@ -432,6 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.invalidateShadow()
             NSApp.activate(ignoringOtherApps: true)
             panel.makeKeyAndOrderFront(nil)
+            panel.makeKey()
             store?.tickNow()
             installMonitors()
             startUiRefreshTimer()
@@ -500,29 +504,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let store = self.store else { return event }
-            if store.isRecordingShortcut {
-                return event
-            }
-
-            if event.keyCode == UInt16(kVK_Escape) {
-                self.closePopover()
-                return nil
-            }
-
-            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            if modifiers == .command {
-                if event.charactersIgnoringModifiers?.lowercased() == "r" {
-                    store.handleTrigger(.manual)
-                    return nil
-                }
-                if event.charactersIgnoringModifiers?.lowercased() == "q" {
-                    NSApp.terminate(nil)
-                    return nil
-                }
-            }
-            return event
+            guard let self else { return event }
+            return self.handlePanelKeyEvent(event) ? nil : event
         }
+    }
+
+    @discardableResult
+    private func handlePanelKeyEvent(_ event: NSEvent) -> Bool {
+        guard let store, let panel, panel.isVisible else { return false }
+        if store.isRecordingShortcut {
+            return false
+        }
+
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if modifiers.isEmpty && event.keyCode == UInt16(kVK_Escape) {
+            closePopover()
+            return true
+        }
+
+        if modifiers == .command {
+            let chars = event.charactersIgnoringModifiers?.lowercased()
+            if event.keyCode == UInt16(kVK_ANSI_R) || chars == "r" {
+                store.handleTrigger(.manual)
+                return true
+            }
+            if event.keyCode == UInt16(kVK_ANSI_Q) || chars == "q" {
+                NSApp.terminate(nil)
+                return true
+            }
+        }
+        return false
     }
 
     private func removeMonitors() {
@@ -553,6 +564,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 private final class PopoverPanel: NSPanel {
+    var onKeyEquivalent: ((NSEvent) -> Bool)?
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if onKeyEquivalent?(event) == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 }
