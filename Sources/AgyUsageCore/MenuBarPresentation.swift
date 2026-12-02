@@ -157,7 +157,7 @@ public struct MenuBarPresentation: Sendable, Equatable {
     public let segments: [MenuBarSegment]
     public let fallbackText: String?
     public let isIconOnly: Bool
-    public let isLoadingSuffix: Bool
+    public let isLoading: Bool
     public let iconHighlightLevel: QuotaHighlightLevel
     public let baseColorPreset: MenuBarBaseColorPreset
 
@@ -165,28 +165,24 @@ public struct MenuBarPresentation: Sendable, Equatable {
         segments: [MenuBarSegment],
         fallbackText: String?,
         isIconOnly: Bool,
-        isLoadingSuffix: Bool,
+        isLoading: Bool,
         iconHighlightLevel: QuotaHighlightLevel,
         baseColorPreset: MenuBarBaseColorPreset = .system
     ) {
         self.segments = segments
         self.fallbackText = fallbackText
         self.isIconOnly = isIconOnly
-        self.isLoadingSuffix = isLoadingSuffix
+        self.isLoading = isLoading
         self.iconHighlightLevel = iconHighlightLevel
         self.baseColorPreset = baseColorPreset
     }
 
     public var plainTitle: String {
         guard !isIconOnly else { return "" }
-        let base: String
         if !segments.isEmpty {
-            base = segments.map(\.text).joined(separator: " ")
-        } else {
-            base = fallbackText ?? ""
+            return segments.map(\.text).joined(separator: " ")
         }
-        guard !base.isEmpty else { return "" }
-        return isLoadingSuffix ? "\(base) …" : base
+        return fallbackText ?? ""
     }
 
     public var hasHighlightedSegment: Bool {
@@ -217,7 +213,7 @@ public enum MenuBarFormatter {
                     segments: [],
                     fallbackText: loadingLabel,
                     isIconOnly: false,
-                    isLoadingSuffix: false,
+                    isLoading: true,
                     iconHighlightLevel: .normal,
                     baseColorPreset: baseColorPreset
                 )
@@ -227,7 +223,7 @@ public enum MenuBarFormatter {
                     segments: [],
                     fallbackText: nil,
                     isIconOnly: true,
-                    isLoadingSuffix: false,
+                    isLoading: isLoading,
                     iconHighlightLevel: .normal,
                     baseColorPreset: baseColorPreset
                 )
@@ -236,7 +232,7 @@ public enum MenuBarFormatter {
                 segments: [],
                 fallbackText: provider.fallbackMenuBarLabel,
                 isIconOnly: false,
-                isLoadingSuffix: false,
+                isLoading: isLoading,
                 iconHighlightLevel: .normal,
                 baseColorPreset: baseColorPreset
             )
@@ -258,7 +254,7 @@ public enum MenuBarFormatter {
                 segments: [],
                 fallbackText: nil,
                 isIconOnly: true,
-                isLoadingSuffix: false,
+                isLoading: isLoading,
                 iconHighlightLevel: worstLevel,
                 baseColorPreset: baseColorPreset
             )
@@ -296,7 +292,7 @@ public enum MenuBarFormatter {
             segments: segments,
             fallbackText: nil,
             isIconOnly: false,
-            isLoadingSuffix: isLoading,
+            isLoading: isLoading,
             iconHighlightLevel: worstLevel,
             baseColorPreset: baseColorPreset
         )

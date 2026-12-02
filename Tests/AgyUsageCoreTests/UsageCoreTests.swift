@@ -543,4 +543,58 @@ struct UsageCoreTests {
             _ = try await AgyRunner(executableOverride: exit1Generic).fetchUsage(timeout: 5)
         }
     }
+
+    @Test("Preserves menu bar width while loading without ellipsis suffix")
+    func menuBarLoadingPresentation() {
+        let agySnapshot = UsageParser.parse("""
+        Quota:
+        Gemini Models          Five Hour Limit Remaining  83%  2026-12-01 18:47 KST
+        Claude and GPT models  Five Hour Limit Remaining  42%  2026-12-01 18:31 KST
+        """)
+
+        var custom = MenuBarCustomization()
+        let loadingItems = MenuBarFormatter.build(
+            provider: .antigravity,
+            snapshot: agySnapshot,
+            isLoading: true,
+            loadingLabel: "Loading",
+            customization: custom
+        )
+        #expect(loadingItems.plainTitle == "G83 C42")
+        #expect(loadingItems.isLoading == true)
+        #expect(loadingItems.isIconOnly == false)
+
+        let idleItems = MenuBarFormatter.build(
+            provider: .antigravity,
+            snapshot: agySnapshot,
+            isLoading: false,
+            loadingLabel: "Loading",
+            customization: custom
+        )
+        #expect(idleItems.plainTitle == "G83 C42")
+        #expect(idleItems.isLoading == false)
+
+        custom.antigravity.mode = .iconOnly
+        let loadingIconOnly = MenuBarFormatter.build(
+            provider: .antigravity,
+            snapshot: agySnapshot,
+            isLoading: true,
+            loadingLabel: "Loading",
+            customization: custom
+        )
+        #expect(loadingIconOnly.plainTitle == "")
+        #expect(loadingIconOnly.isIconOnly == true)
+        #expect(loadingIconOnly.isLoading == true)
+
+        custom.antigravity.mode = .items
+        let loadingEmpty = MenuBarFormatter.build(
+            provider: .antigravity,
+            snapshot: nil,
+            isLoading: true,
+            loadingLabel: "Loading",
+            customization: custom
+        )
+        #expect(loadingEmpty.plainTitle == "Loading")
+        #expect(loadingEmpty.isLoading == true)
+    }
 }

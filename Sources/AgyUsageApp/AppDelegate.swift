@@ -24,7 +24,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var openMenuItem: NSMenuItem?
     private var refreshMenuItem: NSMenuItem?
     private var quitMenuItem: NSMenuItem?
-    private var lastRenderedButtonKey: String?
+    private var lastRenderedIconKey: String?
+    private var lastRenderedTitleKey: String?
+    private var loadingSpinnerTimer: Timer?
+    private var loadingSpinnerFrame: Int = 0
     private var lastDismissedByGlobalClickAt: Date?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -58,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        stopLoadingSpinner()
         stopUiRefreshTimer()
         removeMonitors()
         appearanceObservation?.invalidate()
@@ -91,6 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func makeStatusIcon(
         highlightLevel: QuotaHighlightLevel,
         baseColorPreset: MenuBarBaseColorPreset,
+        isLoading: Bool,
+        spinnerFrame: Int,
         isDark: Bool
     ) -> NSImage {
         let resolvedColor = highlightColor(for: highlightLevel, isDark: isDark)
@@ -102,6 +108,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
             let center = NSPoint(x: 9.0, y: 8.5)
+
+            if isLoading {
+                let track = NSBezierPath()
+                track.appendArc(withCenter: center, radius: 6.5, startAngle: 0, endAngle: 360, clockwise: false)
+                track.lineWidth = outerWidth
+                strokeColor.withAlphaComponent(0.24).setStroke()
+                track.stroke()
+
+                let headAngle = 90.0 - CGFloat(spinnerFrame) * 30.0
+                let tailAngle = headAngle - 120.0
+                let spinnerArc = NSBezierPath()
+                spinnerArc.appendArc(
+                    withCenter: center,
+                    radius: 6.5,
+                    startAngle: headAngle,
+                    endAngle: tailAngle,
+                    clockwise: true
+                )
+                spinnerArc.lineWidth = outerWidth
+                spinnerArc.lineCapStyle = .round
+                strokeColor.setStroke()
+                spinnerArc.stroke()
+
+                let dotRect = NSRect(
+                    x: center.x - dotRadius,
+                    y: center.y - dotRadius,
+                    width: dotRadius * 2,
+                    height: dotRadius * 2
+                )
+                strokeColor.withAlphaComponent(0.75).setFill()
+                NSBezierPath(ovalIn: dotRect).fill()
+                return true
+            }
+
             strokeColor.setStroke()
             strokeColor.setFill()
 
@@ -261,29 +301,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func syncLoadingSpinner(isLoading: Bool) {
+        if isLoading {
+            guard loadingSpinnerTimer == nil else { return }
+            loadingSpinnerFrame = 0
+            let timer = Timer(timeInterval: 0.075, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, let store = self.store else { return }
+                    self.loadingSpinnerFrame = (self.loadingSpinnerFrame + 1) % 12
+                    self.updateStatusButton(store: store)
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            loadingSpinnerTimer = timer
+        } else {
+            stopLoadingSpinner()
+        }
+    }
+
+    private func stopLoadingSpinner() {
+        loadingSpinnerTimer?.invalidate()
+        loadingSpinnerTimer = nil
+        loadingSpinnerFrame = 0
+    }
+
     private func updateStatusButton(store: UsageStore) {
         guard let button = statusItem?.button else { return }
         let presentation = store.menuBarPresentation
-        let isDark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let tooltip = store.menuBarTooltip
+        syncLoadingSpinner(isLoading: presentation.isLoading)
 
+        let isDark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let iconKey = "\(isDark)|\(presentation.baseColorPreset.rawValue)|\(presentation.iconHighlightLevel.rawValue)|\(presentation.isLoading)|\(presentation.isLoading ? loadingSpinnerFrame : -1)"
+        if iconKey != lastRenderedIconKey {
+            lastRenderedIconKey = iconKey
+            button.image = makeStatusIcon(
+                highlightLevel: presentation.iconHighlightLevel,
+                baseColorPreset: presentation.baseColorPreset,
+                isLoading: presentation.isLoading,
+                spinnerFrame: loadingSpinnerFrame,
+                isDark: isDark
+            )
+        }
+
+        let tooltip = store.menuBarTooltip
         let segmentSignature = presentation.segments
             .map { "\($0.text)#\($0.highlightLevel.rawValue)" }
             .joined(separator: "|")
-        let renderKey = "\(isDark)|\(presentation.baseColorPreset.rawValue)|\(presentation.iconHighlightLevel.rawValue)|\(presentation.isIconOnly)|\(presentation.plainTitle)|\(segmentSignature)|\(tooltip)"
-        guard renderKey != lastRenderedButtonKey else { return }
-        lastRenderedButtonKey = renderKey
-
-        button.image = makeStatusIcon(
-            highlightLevel: presentation.iconHighlightLevel,
-            baseColorPreset: presentation.baseColorPreset,
-            isDark: isDark
-        )
+        let titleKey = "\(isDark)|\(presentation.baseColorPreset.rawValue)|\(presentation.isIconOnly)|\(presentation.isLoading)|\(presentation.plainTitle)|\(segmentSignature)|\(tooltip)"
+        guard titleKey != lastRenderedTitleKey else { return }
+        lastRenderedTitleKey = titleKey
 
         if presentation.isIconOnly {
             button.title = ""
             button.imagePosition = .imageOnly
-        } else if presentation.baseColorPreset != .system || presentation.hasHighlightedSegment {
+        } else if presentation.baseColorPreset != .system || presentation.hasHighlightedSegment || presentation.isLoading {
             let weight: NSFont.Weight = (presentation.baseColorPreset == .highContrast) ? .semibold : .medium
             let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: weight)
             let attributed = NSMutableAttributedString(string: " ", attributes: [.font: font])
@@ -294,9 +365,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if index > 0 {
                         attributed.append(NSAttributedString(string: " ", attributes: [.font: font]))
                     }
-                    let color = highlightColor(for: segment.highlightLevel, isDark: isDark)
+                    let baseSegColor = highlightColor(for: segment.highlightLevel, isDark: isDark)
                         ?? resolvedBase
                         ?? .labelColor
+                    let color: NSColor
+                    if presentation.isLoading {
+                        color = (resolvedBase == nil && segment.highlightLevel == .normal)
+                            ? .secondaryLabelColor
+                            : baseSegColor.withAlphaComponent(0.62)
+                    } else {
+                        color = baseSegColor
+                    }
                     attributed.append(
                         NSAttributedString(
                             string: segment.text,
@@ -307,21 +386,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         )
                     )
                 }
-
-                if presentation.isLoadingSuffix {
-                    let suffixColor = resolvedBase?.withAlphaComponent(0.75) ?? NSColor.secondaryLabelColor
-                    attributed.append(
-                        NSAttributedString(
-                            string: " …",
-                            attributes: [
-                                .font: font,
-                                .foregroundColor: suffixColor,
-                            ]
-                        )
-                    )
-                }
             } else {
-                let fallbackColor = resolvedBase ?? .labelColor
+                let fallbackColor: NSColor = if let resolvedBase {
+                    presentation.isLoading ? resolvedBase.withAlphaComponent(0.85) : resolvedBase
+                } else {
+                    presentation.isLoading ? .secondaryLabelColor : .labelColor
+                }
                 attributed.append(
                     NSAttributedString(
                         string: presentation.plainTitle,
