@@ -31,9 +31,31 @@ AgyUsage는 팝오버 상단에서 `Antigravity`와 `Codex` 탭을 전환하며,
 - **Antigravity CLI (`agy`)** 및/또는 **Codex CLI (`codex`)** 설치 및 로그인 완료 (터미널에서 `agy -p "/usage"` 또는 `codex`가 정상 동작하는 상태)
 - *(선택, 소스 직접 빌드 시에만 필요)* **Swift 6 / Xcode** (또는 Swift 6.0을 지원하는 Xcode Command Line Tools)
 
-### 간편 설치
+### 설치
 
-소스를 받지 않고 아래 명령어 한 줄로 바로 설치할 수 있습니다.
+#### Homebrew
+
+```bash
+brew install --cask KimseungMoo/tap/agy-usage
+```
+
+업데이트는 다음 명령으로 진행할 수 있습니다.
+
+```bash
+brew upgrade --cask agy-usage
+```
+
+#### 직접 다운로드 (DMG)
+
+[GitHub Releases](https://github.com/KimseungMoo/agy-usage/releases/latest)에서 `AgyUsage-macos-universal.dmg`를 내려받아 연 뒤 `AgyUsage.app`을 `Applications` 폴더로 드래그합니다.
+
+> `AgyUsage.app`은 Apple 공증 없는 ad-hoc 서명을 사용하므로 Homebrew나 DMG로 설치한 뒤 첫 실행 시 Gatekeeper 안내가 나올 수 있습니다. **시스템 설정 → 개인정보 보호 및 보안**에서 실행을 허용하거나 아래 명령을 실행하세요.
+>
+> ```bash
+> xattr -dr com.apple.quarantine /Applications/AgyUsage.app
+> ```
+
+#### 설치 스크립트
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KimseungMoo/agy-usage/main/scripts/install.sh | bash
@@ -45,16 +67,10 @@ curl -fsSL https://raw.githubusercontent.com/KimseungMoo/agy-usage/main/scripts/
 curl -fsSL https://raw.githubusercontent.com/KimseungMoo/agy-usage/main/scripts/install.sh | bash -s -- --enable-autostart
 ```
 
-`install.sh`가 수행하는 작업:
-
-1. [GitHub Releases](https://github.com/KimseungMoo/agy-usage/releases/latest)에서 최신 `AgyUsage-macos-universal.zip`과 `SHA256SUMS.txt`를 내려받습니다.
-2. SHA-256 체크섬과 ad-hoc 코드 서명(`codesign --verify --deep --strict`)을 검증합니다.
-3. `/Applications/AgyUsage.app`에 설치하고 quarantine 속성을 해제한 뒤 앱을 실행합니다(기존 `LaunchAgent`가 있으면 설정을 유지해 다시 활성화).
-
-> **수동 다운로드:** [GitHub Releases](https://github.com/KimseungMoo/agy-usage/releases/latest)에서 `AgyUsage-macos-universal.zip`을 직접 내려받아 `AgyUsage.app`을 `/Applications`로 옮긴 뒤, ad-hoc 서명 앱 실행이 차단될 경우 `xattr -dr com.apple.quarantine /Applications/AgyUsage.app`을 실행해 주세요.
+`install.sh`는 [GitHub Releases](https://github.com/KimseungMoo/agy-usage/releases/latest)에서 `AgyUsage-macos-universal.zip`과 `SHA256SUMS.txt`를 내려받아 SHA-256 체크섬과 코드 서명(`codesign --verify --deep --strict`)을 검증한 뒤 `/Applications/AgyUsage.app`에 설치하고 quarantine 속성을 해제해 실행합니다.
 
 <details>
-<summary>소스에서 직접 빌드 (선택)</summary>
+<summary>소스에서 직접 빌드</summary>
 
 ```bash
 git clone https://github.com/KimseungMoo/agy-usage.git
@@ -71,7 +87,7 @@ bash scripts/build-app.sh --install --enable-autostart
 
 `scripts/build-app.sh`가 수행하는 작업:
 
-1. 릴리즈 Swift 바이너리를 빌드합니다(`swift build -c release`, `--universal --package-zip` 지정 시 `dist/AgyUsage-macos-universal.zip`과 `dist/SHA256SUMS.txt` 생성).
+1. 릴리즈 Swift 바이너리를 빌드합니다(`swift build -c release`, `--universal --package-zip --package-dmg` 지정 시 `dist/AgyUsage-macos-universal.dmg`, `dist/AgyUsage-macos-universal.zip`, `dist/SHA256SUMS.txt` 생성).
 2. `Resources/Info.plist`와 `Resources/AppIcon.icns`를 묶어 `AgyUsage.app` 번들을 만들고 ad-hoc 서명합니다(`codesign --force --deep --sign -`).
 3. `--install` 지정 시 `/Applications/AgyUsage.app`에 설치하고 LaunchServices 및 Spotlight 메타데이터를 갱신합니다.
 4. `--enable-autostart` 지정 시(또는 `--install` 실행 시 기존 LaunchAgent plist가 있을 때) `~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`를 작성하고 부트스트랩합니다.
@@ -143,6 +159,16 @@ AgyUsage는 앱 시작 시 자동 조회나 백그라운드 폴링을 하지 않
   `build-app.sh`가 ad-hoc 서명(`--sign -`)을 사용하므로 바이너리가 바뀌면 macOS가 손쉬운 사용 신뢰 상태를 초기화할 수 있습니다. **시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용**에서 `Antigravity Usage`를 한 번 껐다 켜면 앱을 재시작하지 않아도 2초 내에 `CGEventTap` 모드로 복귀합니다.
 
 ## 제거 방법
+
+Homebrew로 설치한 경우:
+
+```bash
+brew uninstall --cask agy-usage
+# 설정 파일, LaunchAgent, 캐시 데이터까지 모두 삭제하려면:
+brew uninstall --cask --zap agy-usage
+```
+
+수동 제거 (DMG 또는 설치 스크립트로 설치한 경우):
 
 ```bash
 launchctl bootout "gui/$(id -u)/io.github.kimseungmoo.agy-usage" 2>/dev/null || true

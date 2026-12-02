@@ -25,10 +25,11 @@ jobs:
       - name: Run unit tests
         run: swift test
 
-      - name: Build universal bundle and zip
+      - name: Build universal bundle, dmg, and zip
         run: |
-          bash scripts/build-app.sh --universal --package-zip
+          bash scripts/build-app.sh --universal --package-zip --package-dmg
           lipo -info dist/AgyUsage.app/Contents/MacOS/AgyUsage
+          cat dist/SHA256SUMS.txt
 
       - name: Upload release assets
         env:
@@ -43,8 +44,30 @@ jobs:
             exit 1
           fi
 
+          ASSETS=(
+            dist/AgyUsage-macos-universal.dmg
+            dist/AgyUsage-macos-universal.zip
+            dist/SHA256SUMS.txt
+          )
+
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/AgyUsage-macos-universal.zip dist/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
           else
-            gh release create "$TAG" dist/AgyUsage-macos-universal.zip dist/SHA256SUMS.txt --title "$TAG" --generate-notes
+            gh release create "$TAG" "${ASSETS[@]}" --title "$TAG" --generate-notes
           fi
+
+      - name: Update Homebrew Cask (optional)
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -z "${HOMEBREW_TAP_TOKEN:-}" ]]; then
+            echo "HOMEBREW_TAP_TOKEN not set; skipping automatic Homebrew tap update."
+            exit 0
+          fi
+
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          DMG_SHA="$(awk '$2 == "AgyUsage-macos-universal.dmg" { print $1; exit }' dist/SHA256SUMS.txt)"
+          bash scripts/update-homebrew-cask.sh "$TAG" "$DMG_SHA"

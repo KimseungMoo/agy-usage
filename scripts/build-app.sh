@@ -12,6 +12,7 @@ INSTALL=false
 ENABLE_AUTOSTART=false
 UNIVERSAL=false
 PACKAGE_ZIP=false
+PACKAGE_DMG=false
 for arg in "$@"; do
   case "$arg" in
     --install)
@@ -26,9 +27,12 @@ for arg in "$@"; do
     --package-zip)
       PACKAGE_ZIP=true
       ;;
+    --package-dmg)
+      PACKAGE_DMG=true
+      ;;
     *)
       echo "Unknown option: $arg" >&2
-      echo "Usage: $0 [--install] [--enable-autostart] [--universal] [--package-zip]" >&2
+      echo "Usage: $0 [--install] [--enable-autostart] [--universal] [--package-zip] [--package-dmg]" >&2
       exit 1
       ;;
   esac
@@ -97,17 +101,41 @@ echo "Signing $APP_BUNDLE..."
 codesign --force --deep --sign - "$APP_BUNDLE"
 codesign --verify --deep --strict "$APP_BUNDLE"
 
+if [[ "$UNIVERSAL" == true ]]; then
+  ARCH_TAG="universal"
+else
+  ARCH_TAG="$(uname -m)"
+fi
+
+DMG_NAME="AgyUsage-macos-${ARCH_TAG}.dmg"
+ZIP_NAME="AgyUsage-macos-${ARCH_TAG}.zip"
+PACKAGED_FILES=()
+
+if [[ "$PACKAGE_DMG" == true ]]; then
+  DMG_PATH="$ROOT_DIR/dist/$DMG_NAME"
+  rm -f "$DMG_PATH"
+  (
+    DMG_STAGE="$(mktemp -d)"
+    trap 'rm -rf "$DMG_STAGE"' EXIT
+    ditto "$APP_BUNDLE" "$DMG_STAGE/AgyUsage.app"
+    ln -s /Applications "$DMG_STAGE/Applications"
+    hdiutil create -volname "AgyUsage" -srcfolder "$DMG_STAGE" -ov -format UDZO -imagekey zlib-level=9 "$DMG_PATH"
+  )
+  PACKAGED_FILES+=("$DMG_NAME")
+  echo "Packaged $DMG_PATH"
+fi
+
 if [[ "$PACKAGE_ZIP" == true ]]; then
-  if [[ "$UNIVERSAL" == true ]]; then
-    ZIP_NAME="AgyUsage-macos-universal.zip"
-  else
-    ZIP_NAME="AgyUsage-macos-$(uname -m).zip"
-  fi
   ZIP_PATH="$ROOT_DIR/dist/$ZIP_NAME"
-  rm -f "$ZIP_PATH" "$ROOT_DIR/dist/SHA256SUMS.txt"
+  rm -f "$ZIP_PATH"
   ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_PATH"
-  (cd "$ROOT_DIR/dist" && shasum -a 256 "$ZIP_NAME" > SHA256SUMS.txt)
+  PACKAGED_FILES+=("$ZIP_NAME")
   echo "Packaged $ZIP_PATH"
+fi
+
+if [[ "$PACKAGE_DMG" == true || "$PACKAGE_ZIP" == true ]]; then
+  rm -f "$ROOT_DIR/dist/SHA256SUMS.txt"
+  (cd "$ROOT_DIR/dist" && shasum -a 256 "${PACKAGED_FILES[@]}" > SHA256SUMS.txt)
   echo "Checksums written to $ROOT_DIR/dist/SHA256SUMS.txt"
 fi
 

@@ -31,30 +31,46 @@ AgyUsage switches cleanly between `Antigravity` and `Codex` tabs, shows only the
 - **Antigravity CLI (`agy`)** and/or **Codex CLI (`codex`)** installed and signed in (`agy -p "/usage"` or `codex` working in terminal)
 - *(Optional, only for building from source)* **Swift 6 / Xcode** (or Xcode Command Line Tools with Swift 6.0)
 
-### Quick Install
+### Install
 
-Install in one command without cloning the repository:
+#### Homebrew
+
+```bash
+brew install --cask KimseungMoo/tap/agy-usage
+```
+
+To upgrade later:
+
+```bash
+brew upgrade --cask agy-usage
+```
+
+#### Direct Download (DMG)
+
+Download `AgyUsage-macos-universal.dmg` from [GitHub Releases](https://github.com/KimseungMoo/agy-usage/releases/latest), open the disk image, and drag `AgyUsage.app` to `Applications`.
+
+> Because `AgyUsage.app` is ad-hoc signed rather than Apple-notarized, installs via Homebrew or DMG may prompt Gatekeeper on first launch. Allow it in **System Settings → Privacy & Security** or run:
+>
+> ```bash
+> xattr -dr com.apple.quarantine /Applications/AgyUsage.app
+> ```
+
+#### Install Script
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KimseungMoo/agy-usage/main/scripts/install.sh | bash
 ```
 
-To also register a per-user `LaunchAgent` (`~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`) so AgyUsage starts automatically at login:
+Pass `--enable-autostart` to also register a login `LaunchAgent` (`~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KimseungMoo/agy-usage/main/scripts/install.sh | bash -s -- --enable-autostart
 ```
 
-What `install.sh` does:
-
-1. Downloads the latest universal `AgyUsage-macos-universal.zip` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/KimseungMoo/agy-usage/releases/latest).
-2. Verifies the SHA-256 checksum and ad-hoc code signature (`codesign --verify --deep --strict`).
-3. Installs the bundle to `/Applications/AgyUsage.app`, clears quarantine metadata, and launches the app (preserving and re-bootstrapping any existing `LaunchAgent`).
-
-> **Manual download:** You can also download `AgyUsage-macos-universal.zip` directly from [GitHub Releases](https://github.com/KimseungMoo/agy-usage/releases/latest), move `AgyUsage.app` to `/Applications`, and run `xattr -dr com.apple.quarantine /Applications/AgyUsage.app` if macOS blocks the ad-hoc signed bundle.
+`install.sh` downloads `AgyUsage-macos-universal.zip` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/KimseungMoo/agy-usage/releases/latest), verifies the SHA-256 checksum and `codesign --verify --deep --strict`, installs to `/Applications/AgyUsage.app`, clears quarantine metadata, and launches the app.
 
 <details>
-<summary>Build from Source (optional)</summary>
+<summary>Build from Source</summary>
 
 ```bash
 git clone https://github.com/KimseungMoo/agy-usage.git
@@ -71,7 +87,7 @@ bash scripts/build-app.sh --install --enable-autostart
 
 What `scripts/build-app.sh` does:
 
-1. Builds the release Swift binary (`swift build -c release`, or pass `--universal --package-zip` to emit `dist/AgyUsage-macos-universal.zip` and `dist/SHA256SUMS.txt`).
+1. Builds the release Swift binary (`swift build -c release`, or pass `--universal --package-zip --package-dmg` to emit `dist/AgyUsage-macos-universal.dmg`, `dist/AgyUsage-macos-universal.zip`, and `dist/SHA256SUMS.txt`).
 2. Bundles `AgyUsage.app` with `Resources/Info.plist` and `Resources/AppIcon.icns`, and applies ad-hoc code signing (`codesign --force --deep --sign -`).
 3. With `--install`, copies the app to `/Applications/AgyUsage.app` and refreshes LaunchServices / Spotlight metadata.
 4. With `--enable-autostart` (or when a LaunchAgent plist already exists during `--install`), writes and bootstraps `~/Library/LaunchAgents/io.github.kimseungmoo.agy-usage.plist`.
@@ -143,6 +159,16 @@ While the popover is open, a 5-second UI-only timer updates relative timestamps 
   Because `build-app.sh` applies ad-hoc code signing (`--sign -`), macOS may treat a rebuilt binary as changed for Accessibility trust. Toggle `Antigravity Usage` off and back on in **System Settings → Privacy & Security → Accessibility**; the app automatically returns to `CGEventTap` mode within 2 seconds without restarting.
 
 ## Uninstall
+
+If installed via Homebrew:
+
+```bash
+brew uninstall --cask agy-usage
+# Remove app support data, LaunchAgent, and preferences too:
+brew uninstall --cask --zap agy-usage
+```
+
+Manual uninstall (or to clean up a script/DMG install completely):
 
 ```bash
 launchctl bootout "gui/$(id -u)/io.github.kimseungmoo.agy-usage" 2>/dev/null || true
