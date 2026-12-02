@@ -8,11 +8,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var panel: PopoverPanel?
-    private var hostingController: NSHostingController<UsagePopoverView>?
-    private var lockedPanelOriginX: CGFloat?
-    private var lockedPanelTopY: CGFloat?
-    private var lockedScreenVisibleFrame: NSRect?
-    private var isUpdatingPanelFrame = false
+    private var hostingController: PanelHostingController<UsagePopoverView>?
     private var hotKeyManager: HotKeyManager?
     private var store: UsageStore?
     private var cancellables = Set<AnyCancellable>()
@@ -208,22 +204,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             in: CGSize(width: 320, height: CGFloat.greatestFiniteMagnitude)
         )
         return NSSize(
-            width: max(320, ceil(fitted.width)),
-            height: max(280, ceil(fitted.height))
+            width: max(320, fitted.width),
+            height: max(280, fitted.height)
         )
     }
 
     private func setupPanel(store: UsageStore) {
-        let rootView = UsagePopoverView(
-            store: store,
-            onPreferredSizeChanged: { [weak self] size in
-                self?.schedulePanelResize(to: size)
-            }
-        ) {
+        let rootView = UsagePopoverView(store: store) {
             NSApp.terminate(nil)
         }
-        let hostingController = NSHostingController(rootView: rootView)
-        hostingController.sizingOptions = []
+        let hostingController = PanelHostingController(rootView: rootView)
+        hostingController.sizingOptions = [.preferredContentSize]
         hostingController.view.wantsLayer = true
         hostingController.view.layer?.backgroundColor = NSColor.clear.cgColor
 
@@ -496,9 +487,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let finalHeight = min(height, maxHeight)
                 let originY = topY - finalHeight
 
-                lockedPanelOriginX = originX
-                lockedPanelTopY = topY
-                lockedScreenVisibleFrame = visible
                 panel.setFrame(NSRect(x: originX, y: originY, width: width, height: finalHeight), display: true)
             } else if let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
                 let originX = max(visible.minX + 8, visible.maxX - width - 16)
@@ -507,12 +495,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let finalHeight = min(height, maxHeight)
                 let originY = topY - finalHeight
 
-                lockedPanelOriginX = originX
-                lockedPanelTopY = topY
-                lockedScreenVisibleFrame = visible
                 panel.setFrame(NSRect(x: originX, y: originY, width: width, height: finalHeight), display: true)
             }
 
+            hostingController?.view.layoutSubtreeIfNeeded()
             panel.invalidateShadow()
             NSApp.activate(ignoringOtherApps: true)
             panel.makeKeyAndOrderFront(nil)
@@ -525,42 +511,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store?.handleTrigger(trigger)
     }
 
-    private func schedulePanelResize(to rawSize: CGSize) {
-        guard let panel, panel.isVisible, !isUpdatingPanelFrame else { return }
-        guard rawSize.width >= 300, rawSize.height >= 240 else { return }
-
-        let originX = lockedPanelOriginX ?? panel.frame.origin.x
-        let topY = lockedPanelTopY ?? panel.frame.maxY
-        let minY = (lockedScreenVisibleFrame?.minY ?? 0) + 8
-        let targetWidth = max(320, ceil(rawSize.width))
-        let maxHeight = max(280, topY - minY)
-        let targetHeight = min(max(280, ceil(rawSize.height)), maxHeight)
-
-        guard abs(panel.frame.width - targetWidth) > 0.5 || abs(panel.frame.height - targetHeight) > 0.5 else {
-            return
-        }
-
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let panel = self.panel, panel.isVisible else { return }
-            guard abs(panel.frame.width - targetWidth) > 0.5 || abs(panel.frame.height - targetHeight) > 0.5 else {
-                return
-            }
-            self.isUpdatingPanelFrame = true
-            defer { self.isUpdatingPanelFrame = false }
-            let originY = topY - targetHeight
-            panel.setFrame(NSRect(x: originX, y: originY, width: targetWidth, height: targetHeight), display: true)
-            panel.invalidateShadow()
-        }
-    }
-
     private func closePopover() {
         guard let panel, panel.isVisible else { return }
         panel.orderOut(nil)
         stopUiRefreshTimer()
         removeMonitors()
-        lockedPanelOriginX = nil
-        lockedPanelTopY = nil
-        lockedScreenVisibleFrame = nil
         if store?.isRecordingShortcut == true {
             store?.setRecordingShortcut(false)
         }
@@ -650,6 +605,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func stopUiRefreshTimer() {
         uiRefreshTimer?.invalidate()
         uiRefreshTimer = nil
+    }
+}
+
+private final class PanelHostingController<Content: View>: NSHostingController<Content> {
+    private var lastShadowSize: NSSize = .zero
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        guard let window = view.window, window.isVisible else { return }
+        let currentSize = view.bounds.size
+        guard abs(currentSize.width - lastShadowSize.width) > 0.5
+            || abs(currentSize.height - lastShadowSize.height) > 0.5
+        else {
+            return
+        }
+        lastShadowSize = currentSize
+        window.invalidateShadow()
     }
 }
 

@@ -12,7 +12,6 @@ struct UsagePopoverView: View {
     @State private var showErrorDetails: Bool = false
     @State private var copiedTarget: CopiedTarget?
 
-    var onPreferredSizeChanged: ((CGSize) -> Void)? = nil
     let onQuit: () -> Void
 
     private var theme: OrcaTheme {
@@ -58,24 +57,13 @@ struct UsagePopoverView: View {
                 .strokeBorder(theme.border, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .background(
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear {
-                        onPreferredSizeChanged?(proxy.size)
-                    }
-                    .onChange(of: proxy.size) { _, newSize in
-                        onPreferredSizeChanged?(newSize)
-                    }
-            }
-        )
         .onChange(of: store.selectedProvider) { _, _ in
-            showErrorDetails = false
-            copiedTarget = nil
+            if showErrorDetails { showErrorDetails = false }
+            if copiedTarget != nil { copiedTarget = nil }
         }
         .onChange(of: store.errorPresentation) { _, _ in
-            showErrorDetails = false
-            copiedTarget = nil
+            if showErrorDetails { showErrorDetails = false }
+            if copiedTarget != nil { copiedTarget = nil }
         }
     }
 
