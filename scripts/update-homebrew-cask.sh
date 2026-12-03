@@ -93,12 +93,9 @@ cask "agy-usage" do
 end
 EOF
 
-if ! git -C "$TAP_DIR" config user.name >/dev/null; then
-  git -C "$TAP_DIR" config user.name "Seungmoo Kim"
-fi
-if ! git -C "$TAP_DIR" config user.email >/dev/null; then
-  git -C "$TAP_DIR" config user.email "77320847+KimseungMoo@users.noreply.github.com"
-fi
+# Always pin the ephemeral tap clone to KimseungMoo so global git config cannot leak another profile.
+git -C "$TAP_DIR" config --local user.name "Seungmoo Kim"
+git -C "$TAP_DIR" config --local user.email "77320847+KimseungMoo@users.noreply.github.com"
 
 if [[ -z "$(git -C "$TAP_DIR" status --porcelain Casks/agy-usage.rb)" ]]; then
   echo "$TAP_REPO Casks/agy-usage.rb is already up to date ($VERSION)."
